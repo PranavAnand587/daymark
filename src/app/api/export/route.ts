@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { googleConnection, notes, projects, settings, tags, taskTags, tasks, timeBlocks } from "@/db/schema";
@@ -8,14 +9,14 @@ export async function GET() {
   if (owner.response) return owner.response;
   try {
     const [projectRows, taskRows, noteRows, blockRows, tagRows, assignmentRows, settingRows, connections] = await Promise.all([
-      db.select().from(projects),
-      db.select().from(tasks),
-      db.select().from(notes),
-      db.select().from(timeBlocks),
-      db.select().from(tags),
-      db.select().from(taskTags),
-      db.select().from(settings),
-      db.select({ id: googleConnection.id, googleAccountEmail: googleConnection.googleAccountEmail, scope: googleConnection.scope, status: googleConnection.status, lastEventFetchAt: googleConnection.lastEventFetchAt, createdAt: googleConnection.createdAt, updatedAt: googleConnection.updatedAt }).from(googleConnection),
+      db.select().from(projects).where(eq(projects.ownerEmail, owner.email)),
+      db.select().from(tasks).where(eq(tasks.ownerEmail, owner.email)),
+      db.select().from(notes).where(eq(notes.ownerEmail, owner.email)),
+      db.select().from(timeBlocks).where(eq(timeBlocks.ownerEmail, owner.email)),
+      db.select().from(tags).where(eq(tags.ownerEmail, owner.email)),
+      db.select({ taskId: taskTags.taskId, tagId: taskTags.tagId, createdAt: taskTags.createdAt }).from(taskTags).innerJoin(tasks, eq(taskTags.taskId, tasks.id)).where(eq(tasks.ownerEmail, owner.email)),
+      db.select().from(settings).where(eq(settings.ownerEmail, owner.email)),
+      db.select({ googleAccountEmail: googleConnection.googleAccountEmail, scope: googleConnection.scope, status: googleConnection.status, lastEventFetchAt: googleConnection.lastEventFetchAt, createdAt: googleConnection.createdAt, updatedAt: googleConnection.updatedAt }).from(googleConnection).where(eq(googleConnection.ownerEmail, owner.email)),
     ]);
     const payload = {
       version: 1,

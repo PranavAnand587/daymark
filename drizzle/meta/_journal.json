@@ -8,6 +8,20 @@
       "when": 1796214044578,
       "tag": "0000_slim_thor_girl",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796552300757,
+      "tag": "0001_add_owner_email",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796552315933,
+      "tag": "0002_owner_required",
+      "breakpoints": true
     }
   ]
 }

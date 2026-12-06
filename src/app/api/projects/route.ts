@@ -1,4 +1,4 @@
-import { count } from "drizzle-orm";
+import { count, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { DateTime } from "luxon";
 import { ZodError } from "zod";
@@ -15,9 +15,9 @@ export async function GET() {
   const owner = await requireOwner();
   if (owner.response) return owner.response;
   try {
-    const rows = await db.select().from(projects).orderBy(projects.sortOrder, projects.name);
-    const taskRows = await db.select({ projectId: tasks.projectId, status: tasks.status, hardDeadline: tasks.hardDeadline }).from(tasks);
-    const prefs = await getSettingsRow();
+    const rows = await db.select().from(projects).where(eq(projects.ownerEmail, owner.email)).orderBy(projects.sortOrder, projects.name);
+    const taskRows = await db.select({ projectId: tasks.projectId, status: tasks.status, hardDeadline: tasks.hardDeadline }).from(tasks).where(eq(tasks.ownerEmail, owner.email));
+    const prefs = await getSettingsRow(owner.email);
     const today = DateTime.now().setZone(prefs.timezone).toISODate()!;
     const grouped = new Map<string, typeof taskRows>();
     for (const task of taskRows) {
@@ -42,10 +42,11 @@ export async function POST(request: Request) {
     if (!body.ok) return body.response;
     const parsed = projectCreateSchema.safeParse(body.value);
     if (!parsed.success) return NextResponse.json({ error: "Invalid project.", details: parsed.error.issues }, { status: 400 });
-    const [{ total }] = await db.select({ total: count() }).from(projects);
+    const [{ total }] = await db.select({ total: count() }).from(projects).where(eq(projects.ownerEmail, owner.email));
     const input = parsed.data;
     const [created] = await db.insert(projects).values({
       ...input,
+      ownerEmail: owner.email,
       color: input.color ?? projectColor(Number(total)),
       sortOrder: input.sortOrder ?? Number(total),
     }).returning();

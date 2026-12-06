@@ -18,16 +18,16 @@ export async function POST(request: Request, context: RouteContext) {
   if (!body.ok) return body.response;
   const parsed = taskCompleteSchema.safeParse(body.value);
   if (!parsed.success) return NextResponse.json({ error: "Invalid completion request.", details: parsed.error.issues }, { status: 400 });
-  const [task] = await db.select().from(tasks).where(eq(tasks.id, id)).limit(1);
+  const [task] = await db.select().from(tasks).where(and(eq(tasks.id, id), eq(tasks.ownerEmail, owner.email))).limit(1);
   if (!task) return NextResponse.json({ error: "Task not found." }, { status: 404 });
-  const all = await db.select({ id: tasks.id, parentId: tasks.parentId, projectId: tasks.projectId }).from(tasks);
+  const all = await db.select({ id: tasks.id, parentId: tasks.parentId, projectId: tasks.projectId }).from(tasks).where(eq(tasks.ownerEmail, owner.email));
   const descendants = getDescendantIds(id, all);
   const openRows = descendants.length
     ? await db.select({ id: tasks.id }).from(tasks).where(and(inArray(tasks.id, descendants), inArray(tasks.status, ["inbox", "next", "in_progress", "waiting"])))
     : [];
   const now = new Date();
   await db.transaction(async (tx) => {
-    await tx.update(tasks).set({ status: "done", completedAt: now, updatedAt: now }).where(eq(tasks.id, id));
+    await tx.update(tasks).set({ status: "done", completedAt: now, updatedAt: now }).where(and(eq(tasks.id, id), eq(tasks.ownerEmail, owner.email)));
     if (parsed.data.completeSubtasks && openRows.length) {
       await tx.update(tasks).set({ status: "done", completedAt: now, updatedAt: now })
         .where(inArray(tasks.id, openRows.map((row) => row.id)));

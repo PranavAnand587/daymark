@@ -13,7 +13,7 @@ export async function GET() {
   const owner = await requireOwner();
   if (owner.response) return owner.response;
   try {
-    return NextResponse.json({ settings: await getSettingsRow() });
+    return NextResponse.json({ settings: await getSettingsRow(owner.email) });
   } catch {
     return NextResponse.json({ error: "Could not load settings." }, { status: 500 });
   }
@@ -30,8 +30,8 @@ export async function PATCH(request: Request) {
     if (parsed.data.timezone && !DateTime.now().setZone(parsed.data.timezone).isValid) {
       return NextResponse.json({ error: "Timezone must be a valid IANA timezone." }, { status: 400 });
     }
-    await getSettingsRow();
-    const [updated] = await db.update(settings).set({ ...parsed.data, updatedAt: new Date() }).where(eq(settings.id, 1)).returning();
+    await getSettingsRow(owner.email);
+    const [updated] = await db.update(settings).set({ ...parsed.data, updatedAt: new Date() }).where(eq(settings.ownerEmail, owner.email)).returning();
     return NextResponse.json({ settings: updated });
   } catch (error) {
     if (error instanceof ZodError) return NextResponse.json({ error: "Invalid settings.", details: error.issues }, { status: 400 });

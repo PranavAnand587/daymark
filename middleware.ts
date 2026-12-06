@@ -5,7 +5,8 @@ import authConfig from "./auth.config";
 const { auth } = NextAuth(authConfig);
 
 export default auth((request) => {
-  if (!request.auth) return NextResponse.redirect(new URL("/login", request.url));
+  // "/" is the public landing page; everything else in the app needs a session.
+  if (!request.auth && request.nextUrl.pathname !== "/") return NextResponse.redirect(new URL("/login", request.url));
 });
 
 export const config = {

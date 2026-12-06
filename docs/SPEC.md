@@ -12,7 +12,6 @@ DIRECT_URL=              # Supabase *session pooler* URI (port 5432), used only 
 AUTH_SECRET=             # openssl rand -base64 32
 AUTH_GOOGLE_ID=
 AUTH_GOOGLE_SECRET=
-ALLOWED_EMAIL=           # the only email allowed to sign in
 TOKEN_ENCRYPTION_KEY=    # openssl rand -base64 32  (32 bytes, base64)
 AUTH_URL=http://localhost:3000   # set to the production URL on Vercel
 ```
@@ -23,14 +22,14 @@ AUTH_URL=http://localhost:3000   # set to the production URL on Vercel
 ## 3. Auth and Google (one OAuth flow does both sign-in and calendar access)
 - Auth.js Google provider, JWT session strategy, no adapter.
 - Authorization params: `scope: "openid email profile https://www.googleapis.com/auth/calendar.readonly"`, `access_type: "offline"`, `prompt: "consent"`.
-- `signIn` callback: return false unless `profile.email === ALLOWED_EMAIL` and `email_verified`.
-- On sign-in (jwt callback, when `account` is present): if `account.refresh_token` exists, encrypt it and upsert into `google_connection` (single row). Also store `google_account_email`, scope, and set `status = 'connected'`.
+- `signIn` callback: return false unless `profile.email` exists and `email_verified` is true. Sign-up is open to any Google account.
+- On sign-in (jwt callback, when `account` is present): if `account.refresh_token` exists, encrypt it and upsert into `google_connection` (one row per user, keyed by `owner_email`). Also store `google_account_email`, scope, and set `status = 'connected'`.
 - `getGoogleAccessToken()` (server only): load row, decrypt refresh token, exchange at `https://oauth2.googleapis.com/token`, cache the access token in memory until ~60s before expiry. On `invalid_grant` or 401 set `status = 'needs_reauth'` and throw a typed `GoogleAuthError`.
 - If the row is missing or `needs_reauth`, the UI shows a banner "Reconnect Google Calendar" whose button calls `signIn("google")` (forces consent, yields a fresh refresh token).
 - Middleware: every route except `/login`, `/api/auth/*`, `/manifest.webmanifest`, `/sw.js`, `/icons/*`, `/offline` requires a session; unauthenticated → redirect to `/login`. Login page is a single "Continue with Google" button.
 
 ## 4. Data model (Drizzle, Postgres)
-Use `uuid` primary keys (`defaultRandom()`), `created_at`/`updated_at` `timestamptz` defaults, and enums as Postgres enums. No `user_id` anywhere.
+Use `uuid` primary keys (`defaultRandom()`), `created_at`/`updated_at` `timestamptz` defaults, and enums as Postgres enums. Every data table has `owner_email text not null` (lowercased Google email); all reads and writes are filtered by it.
 
 **projects**: id, name (not null), description, color (hex, from preset palette), status enum(`active`,`on_hold`,`completed`,`archived`) default active, start_date date null, target_date date null, sort_order double precision, timestamps.
 
@@ -46,9 +45,9 @@ Use `uuid` primary keys (`defaultRandom()`), `created_at`/`updated_at` `timestam
 
 **tags**: id, name (unique, case-insensitive via lower() unique index), color. **task_tags**: task_id, tag_id (composite pk, cascade both).
 
-**settings** (single row, id = 1): timezone default `Asia/Kolkata`, default_duration_minutes default 60, week_start smallint default 1 (Mon), default_calendar_view enum(`day`,`week`,`month`,`list`) default `week`, theme enum(`system`,`light`,`dark`) default system, time_format enum(`12h`,`24h`) default `12h`, selected_calendar_ids text[] default `{}`, sidebar_collapsed boolean default false.
+**settings** (one row per user, primary key `owner_email`): timezone default `Asia/Kolkata`, default_duration_minutes default 60, week_start smallint default 1 (Mon), default_calendar_view enum(`day`,`week`,`month`,`list`) default `week`, theme enum(`system`,`light`,`dark`) default system, time_format enum(`12h`,`24h`) default `12h`, selected_calendar_ids text[] default `{}`, sidebar_collapsed boolean default false.
 
-**google_connection** (single row, id = 1): google_account_email, encrypted_refresh_token (iv:tag:ciphertext, base64), scope, status enum(`connected`,`needs_reauth`), last_event_fetch_at, timestamps.
+**google_connection** (one row per user, primary key `owner_email`): google_account_email, encrypted_refresh_token (iv:tag:ciphertext, base64), scope, status enum(`connected`,`needs_reauth`), last_event_fetch_at, timestamps.
 
 Migrations: `npm run db:generate` then `db:migrate` must build a fresh DB from scratch. Commit the generated SQL in `/drizzle`. Settings row is created lazily on first read.
 
@@ -163,7 +162,7 @@ title; checkbox (complete); status; priority; project; parent task (searchable s
 Required unit tests: hierarchy (cycle rejection, depth limit 5, project inheritance on move); deadline grouping (`Overdue/Today/Tomorrow/This week/Later`, hard-vs-soft fallback) in a fixed timezone; project progress calc; time-block default duration (estimate vs default); token encrypt/decrypt round-trip and tamper detection; Google event normalization (all-day vs timed, declined filtered); `requireOwner()` rejects missing session and non-allowed email; Zod schemas reject bad input. Playwright is **not** required in V1 (auth blocks it); a manual QA checklist lives in `docs/SETUP.md`.
 
 ## 15. Acceptance criteria (V1 is done when all are true; mark anything unverifiable as "needs manual check", never as passed)
-1. Only `ALLOWED_EMAIL` can sign in; other accounts are rejected.
+1. Any Google account with a verified email can sign in; a first sign-in creates an empty private workspace. No user can read or change another user's data.
 2. Create project; create task with no optional fields; tasks persist across reload.
 3. Nested subtasks to depth 5; cycles and depth 6 rejected; progress counter correct.
 4. Notes attach to tasks and projects, autosave, survive navigation.

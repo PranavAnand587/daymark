@@ -13,9 +13,9 @@ export async function GET(request: Request) {
   const parsed = calendarEventsQuerySchema.safeParse({ start: params.get("start"), end: params.get("end") });
   if (!parsed.success) return NextResponse.json({ error: "Invalid Google Calendar range.", details: parsed.error.issues }, { status: 400 });
   try {
-    const [connection] = await db.select({ status: googleConnection.status }).from(googleConnection).where(eq(googleConnection.id, 1)).limit(1);
+    const [connection] = await db.select({ status: googleConnection.status }).from(googleConnection).where(eq(googleConnection.ownerEmail, owner.email)).limit(1);
     if (!connection || connection.status === "needs_reauth") return NextResponse.json({ error: "Reconnect Google Calendar.", details: { code: "needs_reauth" } }, { status: 409 });
-    const events = await getGoogleEvents(parsed.data.start, parsed.data.end);
+    const events = await getGoogleEvents(owner.email, parsed.data.start, parsed.data.end);
     return NextResponse.json({ events });
   } catch (error) {
     if (error instanceof GoogleAuthError) return NextResponse.json({ error: error.message, details: { code: error.code } }, { status: 409 });

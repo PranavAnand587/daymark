@@ -16,20 +16,21 @@ export class GoogleApiError extends Error {
 }
 
 interface TokenCache { accessToken: string; expiresAt: number }
-let tokenCache: TokenCache | null = null;
+const tokenCache = new Map<string, TokenCache>(); // per user, so one person's token never serves another
 
-async function setNeedsReauth() {
-  await db.update(googleConnection).set({ status: "needs_reauth", updatedAt: new Date() }).where(eq(googleConnection.id, 1));
-  tokenCache = null;
+async function setNeedsReauth(ownerEmail: string) {
+  await db.update(googleConnection).set({ status: "needs_reauth", updatedAt: new Date() }).where(eq(googleConnection.ownerEmail, ownerEmail));
+  tokenCache.delete(ownerEmail);
 }
 
-export async function getGoogleAccessToken() {
-  if (tokenCache && tokenCache.expiresAt > Date.now() + 60_000) return tokenCache.accessToken;
-  const [connection] = await db.select().from(googleConnection).where(eq(googleConnection.id, 1)).limit(1);
+export async function getGoogleAccessToken(ownerEmail: string) {
+  const cached = tokenCache.get(ownerEmail);
+  if (cached && cached.expiresAt > Date.now() + 60_000) return cached.accessToken;
+  const [connection] = await db.select().from(googleConnection).where(eq(googleConnection.ownerEmail, ownerEmail)).limit(1);
   if (!connection || connection.status === "needs_reauth") throw new GoogleAuthError();
   let refreshToken: string;
   try { refreshToken = decryptToken(connection.encryptedRefreshToken); }
-  catch { await setNeedsReauth(); throw new GoogleAuthError(); }
+  catch { await setNeedsReauth(ownerEmail); throw new GoogleAuthError(); }
 
   const response = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
@@ -40,26 +41,26 @@ export async function getGoogleAccessToken() {
   const result = await response.json() as { access_token?: string; expires_in?: number; error?: string };
   if (!response.ok || !result.access_token) {
     if (result.error === "invalid_grant" || response.status === 401) {
-      await setNeedsReauth();
+      await setNeedsReauth(ownerEmail);
       throw new GoogleAuthError();
     }
     throw new GoogleApiError("Google token refresh failed.", response.status);
   }
-  tokenCache = { accessToken: result.access_token, expiresAt: Date.now() + Math.max(60, result.expires_in ?? 3600) * 1000 };
+  tokenCache.set(ownerEmail, { accessToken: result.access_token, expiresAt: Date.now() + Math.max(60, result.expires_in ?? 3600) * 1000 });
   return result.access_token;
 }
 
-async function googleJson<T>(url: URL): Promise<T> {
+async function googleJson<T>(ownerEmail: string, url: URL): Promise<T> {
   let lastStatus = 500;
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const accessToken = await getGoogleAccessToken();
+    const accessToken = await getGoogleAccessToken(ownerEmail);
     const response = await fetch(url, { headers: { authorization: `Bearer ${accessToken}` }, cache: "no-store" });
     if (response.ok) return await response.json() as T;
     lastStatus = response.status;
     if (response.status === 401) {
-      tokenCache = null;
+      tokenCache.delete(ownerEmail);
       if (attempt < 2) continue;
-      await setNeedsReauth();
+      await setNeedsReauth(ownerEmail);
       throw new GoogleAuthError();
     }
     if (![429, 500, 502, 503, 504].includes(response.status) || attempt === 2) {
@@ -84,7 +85,7 @@ export interface GoogleCalendarInfo {
   accessRole: string;
 }
 
-export async function getGoogleCalendars(): Promise<GoogleCalendarInfo[]> {
+export async function getGoogleCalendars(ownerEmail: string): Promise<GoogleCalendarInfo[]> {
   const calendars: GoogleCalendarInfo[] = [];
   let pageToken: string | undefined;
   do {
@@ -92,7 +93,7 @@ export async function getGoogleCalendars(): Promise<GoogleCalendarInfo[]> {
     url.searchParams.set("maxResults", "250");
     url.searchParams.set("fields", "items(id,summary,primary,backgroundColor,selected,accessRole),nextPageToken");
     if (pageToken) url.searchParams.set("pageToken", pageToken);
-    const result = await googleJson<GoogleCalendarListResponse>(url);
+    const result = await googleJson<GoogleCalendarListResponse>(ownerEmail, url);
     calendars.push(...(result.items ?? []).map((calendar) => ({
       id: calendar.id,
       summary: calendar.summary,
@@ -108,8 +109,8 @@ export async function getGoogleCalendars(): Promise<GoogleCalendarInfo[]> {
 
 interface GoogleEventsResponse { items?: GoogleEventInput[] }
 
-export async function getGoogleEvents(start: string, end: string): Promise<NormalizedGoogleEvent[]> {
-  const [prefs, calendars] = await Promise.all([getSettingsRow(), getGoogleCalendars()]);
+export async function getGoogleEvents(ownerEmail: string, start: string, end: string): Promise<NormalizedGoogleEvent[]> {
+  const [prefs, calendars] = await Promise.all([getSettingsRow(ownerEmail), getGoogleCalendars(ownerEmail)]);
   const selected = prefs.selectedCalendarIds.length ? prefs.selectedCalendarIds : [calendars.find((calendar) => calendar.primary)?.id ?? "primary"];
   const calendarById = new Map(calendars.map((calendar) => [calendar.id, calendar]));
   const events = await Promise.all(selected.map(async (calendarId) => {
@@ -120,13 +121,13 @@ export async function getGoogleEvents(start: string, end: string): Promise<Norma
     url.searchParams.set("timeMax", end);
     url.searchParams.set("maxResults", "250");
     url.searchParams.set("fields", "items(id,summary,start,end,htmlLink,location,status,attendees(self,responseStatus))");
-    const result = await googleJson<GoogleEventsResponse>(url);
+    const result = await googleJson<GoogleEventsResponse>(ownerEmail, url);
     const calendarColor = calendarById.get(calendarId)?.color ?? "#6F6C66";
     return (result.items ?? []).flatMap((event) => {
       const normalized = normalizeGoogleEvent({ ...event, calendarId, calendarName: calendarById.get(calendarId)?.summary, calendarColor });
       return normalized ? [normalized] : [];
     });
   }));
-  await db.update(googleConnection).set({ lastEventFetchAt: new Date(), updatedAt: new Date() }).where(eq(googleConnection.id, 1));
+  await db.update(googleConnection).set({ lastEventFetchAt: new Date(), updatedAt: new Date() }).where(eq(googleConnection.ownerEmail, ownerEmail));
   return events.flat();
 }

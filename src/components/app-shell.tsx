@@ -120,7 +120,15 @@ function subscribeNetwork(callback: () => void) {
 
 function getNetworkSnapshot() { return navigator.onLine; }
 
+// Pages that render without the app chrome and must not call the data APIs (signed-out visitors would get 401s).
+const publicPaths = new Set(["/", "/login", "/offline"]);
+
 export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  return publicPaths.has(pathname) ? <>{children}</> : <SignedInShell>{children}</SignedInShell>;
+}
+
+function SignedInShell({ children }: { children: React.ReactNode }) {
   const collapsed = useSyncExternalStore(subscribeSidebar, getSidebarCollapsed, () => false);
   const isMac = useSyncExternalStore(noopSubscribe, getIsMac, () => true);
   const settings = useSettings();
@@ -143,7 +151,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const queryClient = useQueryClient();
   useEffect(() => {
-    if (pathname === "/login" || pathname === "/offline") return;
     // Warm the main lists once the current page has loaded, so switching views shows data instead of a skeleton.
     // Params must match each page's own hook call exactly, or the cache keys won't line up.
     const timer = setTimeout(() => {
@@ -153,7 +160,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }, 1200);
     return () => clearTimeout(timer);
   // Once per app load; navigating between pages should not re-trigger it.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queryClient]);
 
   useEffect(() => {
@@ -171,7 +177,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         if (target instanceof HTMLElement) target.closest("form")?.requestSubmit();
         return;
       }
-      if (pathname === "/login" || editing || overlayOpen || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (editing || overlayOpen || event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.key.toLowerCase() === "q") {
         event.preventDefault();
         openCapture();
@@ -198,9 +204,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     // The saved setting wins over this browser's cached copy (e.g. changed on another device).
     if (savedTheme && savedTheme !== currentTheme()) applyTheme(savedTheme);
   }, [savedTheme]);
-
-  if (pathname === "/login") return <>{children}</>;
-  if (pathname === "/offline") return <>{children}</>;
 
   return (
     <div className="app-frame" data-online={online}>

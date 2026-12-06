@@ -1,10 +1,11 @@
 "use client";
 
 import * as Tabs from "@radix-ui/react-tabs";
-import { signIn } from "next-auth/react";
+import { signIn, signOut } from "next-auth/react";
 import { useState } from "react";
-import { Download, RefreshCw, Trash2 } from "lucide-react";
+import { Download, LogOut, RefreshCw, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/task/confirm-dialog";
+import { useAccount } from "@/hooks/use-account";
 import { useDeleteTag, useTags, type Tag } from "@/hooks/use-tags";
 import { ErrorState } from "@/components/task/error-state";
 import { Skeleton } from "@/components/task/skeleton";
@@ -64,7 +65,7 @@ export default function SettingsPage() {
     <header className="page-header"><h1 className="page-title">Settings</h1></header>
     <main className="page-content settings-content">
       <Tabs.Root defaultValue="general">
-        <Tabs.List className="tabs-list" aria-label="Settings sections"><Tabs.Trigger value="general">General</Tabs.Trigger><Tabs.Trigger value="appearance">Appearance</Tabs.Trigger><Tabs.Trigger value="integrations">Integrations</Tabs.Trigger><Tabs.Trigger value="tags">Tags</Tabs.Trigger><Tabs.Trigger value="data">Data</Tabs.Trigger></Tabs.List>
+        <Tabs.List className="tabs-list" aria-label="Settings sections"><Tabs.Trigger value="general">General</Tabs.Trigger><Tabs.Trigger value="appearance">Appearance</Tabs.Trigger><Tabs.Trigger value="integrations">Integrations</Tabs.Trigger><Tabs.Trigger value="tags">Tags</Tabs.Trigger><Tabs.Trigger value="data">Data</Tabs.Trigger><Tabs.Trigger value="account">Account</Tabs.Trigger></Tabs.List>
         <Tabs.Content value="general" className="settings-panel">
           <label>Timezone<select value={prefs.timezone} onChange={(event) => update.mutate({ timezone: event.target.value })}>{timezones.map((timezone) => <option key={timezone}>{timezone}</option>)}</select></label>
           <label>Default task duration<input type="number" min={5} max={720} step={5} value={durationDraft ?? String(prefs.defaultDurationMinutes)} onChange={(event) => setDurationDraft(event.target.value)} onBlur={() => {
@@ -95,8 +96,27 @@ export default function SettingsPage() {
           <section className="settings-data-item"><div><h2>JSON backup</h2><p>Download your projects, tasks, notes, time blocks, tags, and settings.</p></div><a className="secondary-button" href="/api/export"><Download size={14} />Download JSON</a></section>
           <section className="settings-data-item"><div><h2>Tasks CSV</h2><p>Export every task, including parent IDs and deadlines.</p></div><button className="secondary-button" onClick={() => void exportCsv()} disabled={csvBusy}><Download size={14} />{csvBusy ? "Preparing…" : "Export CSV"}</button></section>
         </Tabs.Content>
+        <Tabs.Content value="account" className="settings-panel"><AccountPanel /></Tabs.Content>
       </Tabs.Root>
     </main>
+  </>;
+}
+
+function AccountPanel() {
+  const account = useAccount();
+  const [signingOut, setSigningOut] = useState(false);
+  if (account.isPending) return <Skeleton rows={2} />;
+  if (account.isError) return <ErrorState message={account.error.message} onRetry={() => void account.refetch()} />;
+  const user = account.data?.user;
+  const label = user?.name || user?.email || "Google account";
+  return <>
+    <section className="settings-data-item settings-account">
+      <span className="account-avatar" aria-hidden="true">{label.charAt(0).toUpperCase()}</span>
+      <div><h2>{label}</h2>{user?.email && user.email !== label && <p>{user.email}</p>}<p>Signed in with Google. Your projects and tasks are private to this account.</p></div>
+    </section>
+    <section className="settings-data-item"><div><h2>Sign out</h2><p>Sign out of Daymark on this device. Your data stays saved.</p></div>
+      <button className="secondary-button" disabled={signingOut} onClick={() => { setSigningOut(true); void signOut({ redirectTo: "/" }); }}><LogOut size={14} />{signingOut ? "Signing out…" : "Sign out"}</button>
+    </section>
   </>;
 }
 

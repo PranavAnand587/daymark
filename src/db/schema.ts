@@ -33,6 +33,7 @@ export const timeFormatEnum = pgEnum("time_format", ["12h", "24h"]);
 
 export const projects = pgTable("projects", {
   id: uuid("id").primaryKey().defaultRandom(),
+  ownerEmail: text("owner_email").notNull(),
   name: text("name").notNull(),
   description: text("description"),
   color: text("color").notNull(),
@@ -45,6 +46,7 @@ export const projects = pgTable("projects", {
 
 export const tasks = pgTable("tasks", {
   id: uuid("id").primaryKey().defaultRandom(),
+  ownerEmail: text("owner_email").notNull(),
   projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
   parentId: uuid("parent_id").references((): AnyPgColumn => tasks.id, { onDelete: "cascade" }),
   title: text("title").notNull(),
@@ -60,6 +62,7 @@ export const tasks = pgTable("tasks", {
   ...timestamps,
 }, (table) => [
   check("tasks_estimated_minutes_positive", sql`${table.estimatedMinutes} is null or ${table.estimatedMinutes} > 0`),
+  index("tasks_owner_email_idx").on(table.ownerEmail),
   index("tasks_parent_id_idx").on(table.parentId),
   index("tasks_project_id_idx").on(table.projectId),
   index("tasks_status_idx").on(table.status),
@@ -69,10 +72,11 @@ export const tasks = pgTable("tasks", {
 
 export const tags = pgTable("tags", {
   id: uuid("id").primaryKey().defaultRandom(),
+  ownerEmail: text("owner_email").notNull(),
   name: text("name").notNull(),
   color: text("color").notNull(),
   ...timestamps,
-}, (table) => [uniqueIndex("tags_name_lower_unique").on(sql`lower(${table.name})`)]);
+}, (table) => [uniqueIndex("tags_owner_name_lower_unique").on(table.ownerEmail, sql`lower(${table.name})`)]);
 
 export const taskTags = pgTable("task_tags", {
   taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
@@ -82,6 +86,7 @@ export const taskTags = pgTable("task_tags", {
 
 export const notes = pgTable("notes", {
   id: uuid("id").primaryKey().defaultRandom(),
+  ownerEmail: text("owner_email").notNull(),
   projectId: uuid("project_id").references(() => projects.id, { onDelete: "cascade" }),
   taskId: uuid("task_id").references(() => tasks.id, { onDelete: "cascade" }),
   title: text("title").notNull(),
@@ -92,6 +97,7 @@ export const notes = pgTable("notes", {
 
 export const timeBlocks = pgTable("time_blocks", {
   id: uuid("id").primaryKey().defaultRandom(),
+  ownerEmail: text("owner_email").notNull(),
   taskId: uuid("task_id").references(() => tasks.id, { onDelete: "cascade" }),
   title: text("title").notNull(),
   startAt: timestamp("start_at", { withTimezone: true, mode: "date" }).notNull(),
@@ -102,11 +108,12 @@ export const timeBlocks = pgTable("time_blocks", {
   ...timestamps,
 }, (table) => [
   check("time_blocks_positive_duration", sql`${table.endAt} > ${table.startAt}`),
+  index("time_blocks_owner_start_idx").on(table.ownerEmail, table.startAt),
   index("time_blocks_start_at_idx").on(table.startAt),
 ]);
 
 export const settings = pgTable("settings", {
-  id: smallint("id").primaryKey().default(1),
+  ownerEmail: text("owner_email").primaryKey(),
   timezone: text("timezone").notNull().default("Asia/Kolkata"),
   defaultDurationMinutes: integer("default_duration_minutes").notNull().default(60),
   weekStart: smallint("week_start").notNull().default(1),
@@ -119,7 +126,7 @@ export const settings = pgTable("settings", {
 });
 
 export const googleConnection = pgTable("google_connection", {
-  id: smallint("id").primaryKey().default(1),
+  ownerEmail: text("owner_email").primaryKey(),
   googleAccountEmail: text("google_account_email").notNull(),
   encryptedRefreshToken: text("encrypted_refresh_token").notNull(),
   scope: text("scope").notNull(),

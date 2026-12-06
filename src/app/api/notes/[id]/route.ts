@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { notes } from "@/db/schema";
@@ -18,7 +18,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   const parsed = notePatchSchema.safeParse(body.value);
   if (!parsed.success) return NextResponse.json({ error: "Invalid note.", details: parsed.error.issues }, { status: 400 });
   try {
-    const [note] = await db.update(notes).set({ ...parsed.data, updatedAt: new Date() }).where(eq(notes.id, id)).returning();
+    const [note] = await db.update(notes).set({ ...parsed.data, updatedAt: new Date() }).where(and(eq(notes.id, id), eq(notes.ownerEmail, owner.email))).returning();
     if (!note) return NextResponse.json({ error: "Note not found." }, { status: 404 });
     return NextResponse.json({ note });
   } catch {
@@ -32,7 +32,7 @@ export async function DELETE(_request: Request, context: RouteContext) {
   const { id } = await context.params;
   if (!uuidSchema.safeParse(id).success) return NextResponse.json({ error: "Invalid note id." }, { status: 400 });
   try {
-    const [deleted] = await db.delete(notes).where(eq(notes.id, id)).returning({ id: notes.id });
+    const [deleted] = await db.delete(notes).where(and(eq(notes.id, id), eq(notes.ownerEmail, owner.email))).returning({ id: notes.id });
     if (!deleted) return NextResponse.json({ error: "Note not found." }, { status: 404 });
     return NextResponse.json({ deleted: true });
   } catch {

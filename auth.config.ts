@@ -18,9 +18,11 @@ const authConfig = {
       },
     }),
   ],
+  pages: { signIn: "/login", error: "/login" },
   callbacks: {
     async signIn({ profile }) {
-      return profile?.email === process.env.ALLOWED_EMAIL && profile?.email_verified === true;
+      // Anyone with a verified Google email may sign in; their data is private to that email.
+      return Boolean(profile?.email) && profile?.email_verified === true;
     },
   },
 } satisfies NextAuthConfig;

@@ -10,9 +10,9 @@ export async function GET() {
   const owner = await requireOwner();
   if (owner.response) return owner.response;
   try {
-    const [connection] = await db.select({ status: googleConnection.status }).from(googleConnection).where(eq(googleConnection.id, 1)).limit(1);
+    const [connection] = await db.select({ status: googleConnection.status }).from(googleConnection).where(eq(googleConnection.ownerEmail, owner.email)).limit(1);
     if (!connection || connection.status === "needs_reauth") return NextResponse.json({ error: "Reconnect Google Calendar.", details: { code: "needs_reauth" } }, { status: 409 });
-    const [calendars, prefs] = await Promise.all([getGoogleCalendars(), getSettingsRow()]);
+    const [calendars, prefs] = await Promise.all([getGoogleCalendars(owner.email), getSettingsRow(owner.email)]);
     const selectedIds = prefs.selectedCalendarIds.length ? prefs.selectedCalendarIds : [calendars.find((calendar) => calendar.primary)?.id ?? "primary"];
     return NextResponse.json({ calendars: calendars.map((calendar) => ({ ...calendar, selected: selectedIds.includes(calendar.id) })) });
   } catch (error) {

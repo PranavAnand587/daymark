@@ -4,6 +4,7 @@ import { ZodError } from "zod";
 import { db } from "@/db";
 import { notes, taskTags, tasks, timeBlocks } from "@/db/schema";
 import { requireOwner } from "@/lib/auth";
+import { ownsProject, ownsTags } from "@/db/ownership";
 import { assertCanSetParent, getDescendantIds, HierarchyError, moveTaskToParent } from "@/lib/hierarchy";
 import { readJsonBody } from "@/lib/http";
 import { taskPatchRequestSchema, uuidSchema } from "@/lib/validation";
@@ -16,10 +17,10 @@ export async function GET(_request: Request, context: RouteContext) {
   const { id } = await context.params;
   if (!uuidSchema.safeParse(id).success) return NextResponse.json({ error: "Invalid task id." }, { status: 400 });
   try {
-    const [task] = await db.select().from(tasks).where(eq(tasks.id, id)).limit(1);
+    const [task] = await db.select().from(tasks).where(and(eq(tasks.id, id), eq(tasks.ownerEmail, owner.email))).limit(1);
     if (!task) return NextResponse.json({ error: "Task not found." }, { status: 404 });
     const assignedTags = await db.select({ id: taskTags.tagId }).from(taskTags).where(eq(taskTags.taskId, id));
-    const all = await db.select({ id: tasks.id, parentId: tasks.parentId, projectId: tasks.projectId }).from(tasks);
+    const all = await db.select({ id: tasks.id, parentId: tasks.parentId, projectId: tasks.projectId }).from(tasks).where(eq(tasks.ownerEmail, owner.email));
     const descendantIds = getDescendantIds(id, all);
     const treeIds = [id, ...descendantIds];
     const [openSubtaskCount] = await db.select({ value: count() }).from(tasks).where(and(inArray(tasks.id, descendantIds), inArray(tasks.status, ["inbox", "next", "in_progress", "waiting"])));
@@ -45,14 +46,16 @@ export async function PATCH(request: Request, context: RouteContext) {
     const parsed = taskPatchRequestSchema.safeParse(body.value);
     if (!parsed.success) return NextResponse.json({ error: "Invalid task.", details: parsed.error.issues }, { status: 400 });
     const { tagIds, moveSubtasksWithProject = true, ...changes } = parsed.data;
-    const [existing] = await db.select().from(tasks).where(eq(tasks.id, id)).limit(1);
+    const [existing] = await db.select().from(tasks).where(and(eq(tasks.id, id), eq(tasks.ownerEmail, owner.email))).limit(1);
     if (!existing) return NextResponse.json({ error: "Task not found." }, { status: 404 });
+    if (changes.projectId && !await ownsProject(owner.email, changes.projectId)) return NextResponse.json({ error: "Project not found." }, { status: 404 });
+    if (tagIds && !await ownsTags(owner.email, tagIds)) return NextResponse.json({ error: "Tag not found." }, { status: 404 });
 
     const changesParent = Object.hasOwn(changes, "parentId");
     const changesProject = Object.hasOwn(changes, "projectId");
     const needsHierarchy = changesParent || changesProject;
     const allTasks = needsHierarchy
-      ? await db.select({ id: tasks.id, parentId: tasks.parentId, projectId: tasks.projectId }).from(tasks)
+      ? await db.select({ id: tasks.id, parentId: tasks.parentId, projectId: tasks.projectId }).from(tasks).where(eq(tasks.ownerEmail, owner.email))
       : [];
     let nextProjectId = changesProject ? changes.projectId ?? null : existing.projectId;
     if (changesParent) {
@@ -79,7 +82,7 @@ export async function PATCH(request: Request, context: RouteContext) {
         status: nextStatus,
         completedAt,
         updatedAt: new Date(),
-      }).where(eq(tasks.id, id)).returning();
+      }).where(and(eq(tasks.id, id), eq(tasks.ownerEmail, owner.email))).returning();
       if (tagIds) {
         await tx.delete(taskTags).where(eq(taskTags.taskId, id));
         if (tagIds.length) await tx.insert(taskTags).values(tagIds.map((tagId) => ({ taskId: id, tagId }))).onConflictDoNothing();
@@ -103,12 +106,13 @@ export async function DELETE(_request: Request, context: RouteContext) {
   const { id } = await context.params;
   if (!uuidSchema.safeParse(id).success) return NextResponse.json({ error: "Invalid task id." }, { status: 400 });
   try {
-    const allTasks = await db.select({ id: tasks.id, parentId: tasks.parentId, projectId: tasks.projectId }).from(tasks);
+    const allTasks = await db.select({ id: tasks.id, parentId: tasks.parentId, projectId: tasks.projectId }).from(tasks).where(eq(tasks.ownerEmail, owner.email));
+    if (!allTasks.some((task) => task.id === id)) return NextResponse.json({ error: "Task not found." }, { status: 404 });
     const descendants = getDescendantIds(id, allTasks);
     const ids = [id, ...descendants];
     const [blocks] = await db.select({ value: count() }).from(timeBlocks).where(inArray(timeBlocks.taskId, ids));
     const [taskNotes] = await db.select({ value: count() }).from(notes).where(inArray(notes.taskId, ids));
-    const [deleted] = await db.delete(tasks).where(eq(tasks.id, id)).returning({ id: tasks.id });
+    const [deleted] = await db.delete(tasks).where(and(eq(tasks.id, id), eq(tasks.ownerEmail, owner.email))).returning({ id: tasks.id });
     if (!deleted) return NextResponse.json({ error: "Task not found." }, { status: 404 });
     return NextResponse.json({ deleted: true, counts: { subtasks: descendants.length, timeBlocks: blocks.value, notes: taskNotes.value } });
   } catch {

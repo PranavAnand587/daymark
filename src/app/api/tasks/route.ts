@@ -5,6 +5,7 @@ import { ZodError } from "zod";
 import { db } from "@/db";
 import { settings as settingsTable, taskTags, tasks } from "@/db/schema";
 import { requireOwner } from "@/lib/auth";
+import { ownsProject, ownsTags } from "@/db/ownership";
 import { getTaskDepth, HierarchyError } from "@/lib/hierarchy";
 import { readJsonBody } from "@/lib/http";
 import { taskCreateSchema, taskListQuerySchema } from "@/lib/validation";
@@ -28,7 +29,7 @@ export async function GET(request: Request) {
   if (owner.response) return owner.response;
   try {
     const query = listQuery(new URL(request.url).searchParams);
-    const conditions = [];
+    const conditions = [eq(tasks.ownerEmail, owner.email)];
     if (query.view === "inbox") conditions.push(and(eq(tasks.status, "inbox"), sql`${tasks.parentId} is null`)!);
     if (query.projectId) conditions.push(eq(tasks.projectId, query.projectId));
     if (query.status) conditions.push(eq(tasks.status, query.status));
@@ -37,7 +38,7 @@ export async function GET(request: Request) {
     if (query.q) conditions.push(ilike(tasks.title, `%${query.q}%`));
 
     if (query.view === "today" || query.view === "upcoming") {
-      const [prefs] = await db.select({ timezone: settingsTable.timezone }).from(settingsTable).where(eq(settingsTable.id, 1)).limit(1);
+      const [prefs] = await db.select({ timezone: settingsTable.timezone }).from(settingsTable).where(eq(settingsTable.ownerEmail, owner.email)).limit(1);
       const timezone = prefs?.timezone ?? "Asia/Kolkata";
       const today = DateTime.now().setZone(timezone).toISODate()!;
       if (query.view === "today") {
@@ -48,13 +49,13 @@ export async function GET(request: Request) {
     }
 
     if (query.cursor) {
-      const [cursorTask] = await db.select({ createdAt: tasks.createdAt, id: tasks.id }).from(tasks).where(eq(tasks.id, query.cursor)).limit(1);
+      const [cursorTask] = await db.select({ createdAt: tasks.createdAt, id: tasks.id }).from(tasks).where(and(eq(tasks.id, query.cursor), eq(tasks.ownerEmail, owner.email))).limit(1);
       if (cursorTask) conditions.push(or(lt(tasks.createdAt, cursorTask.createdAt), and(eq(tasks.createdAt, cursorTask.createdAt), lt(tasks.id, cursorTask.id)))!);
     }
 
     // Open descendants at any depth, so list checkboxes can confirm before leaving subtasks open.
     const openSubtaskCount = sql<number>`(with recursive d as (select c.id, c.status from ${tasks} c where c.parent_id = "tasks"."id" union all select t.id, t.status from ${tasks} t join d on t.parent_id = d.id) select count(*)::int from d where d.status in ('inbox', 'next', 'in_progress', 'waiting'))`;
-    const results = await db.select({ ...getTableColumns(tasks), openSubtaskCount }).from(tasks).where(conditions.length ? and(...conditions) : undefined)
+    const results = await db.select({ ...getTableColumns(tasks), openSubtaskCount }).from(tasks).where(and(...conditions))
       .orderBy(desc(tasks.createdAt), desc(tasks.id)).limit(query.limit + 1);
     const hasMore = results.length > query.limit;
     const items = hasMore ? results.slice(0, query.limit) : results;
@@ -74,18 +75,23 @@ export async function POST(request: Request) {
     const parsed = taskCreateSchema.safeParse(body.value);
     if (!parsed.success) return NextResponse.json({ error: "Invalid task.", details: parsed.error.issues }, { status: 400 });
     const input = parsed.data;
-    const [duplicate] = await db.select().from(tasks).where(eq(tasks.idempotencyKey, input.idempotencyKey)).limit(1);
+    const sameKey = and(eq(tasks.idempotencyKey, input.idempotencyKey), eq(tasks.ownerEmail, owner.email));
+    const [duplicate] = await db.select().from(tasks).where(sameKey).limit(1);
     if (duplicate) return NextResponse.json({ task: duplicate, duplicate: true });
+    if (input.projectId && !await ownsProject(owner.email, input.projectId)) return NextResponse.json({ error: "Project not found." }, { status: 404 });
+    if (input.tagIds && !await ownsTags(owner.email, input.tagIds)) return NextResponse.json({ error: "Tag not found." }, { status: 404 });
 
     let projectId = input.projectId ?? null;
     if (input.parentId) {
-      const allTasks = await db.select({ id: tasks.id, parentId: tasks.parentId, projectId: tasks.projectId }).from(tasks);
+      // Only this user's tasks: a parent id from anyone else is "not found".
+      const allTasks = await db.select({ id: tasks.id, parentId: tasks.parentId, projectId: tasks.projectId }).from(tasks).where(eq(tasks.ownerEmail, owner.email));
       const parentDepth = getTaskDepth(input.parentId, allTasks);
       if (parentDepth >= 5) return NextResponse.json({ error: "Tasks can be nested up to 5 levels." }, { status: 400 });
       projectId = allTasks.find((task) => task.id === input.parentId)?.projectId ?? null;
     }
     const status = input.status ?? (projectId && (!input.status || input.status === "inbox") ? "next" : "inbox");
     const [created] = await db.insert(tasks).values({
+      ownerEmail: owner.email,
       title: input.title,
       description: input.description ?? null,
       projectId,
@@ -99,7 +105,8 @@ export async function POST(request: Request) {
     }).onConflictDoNothing({ target: tasks.idempotencyKey }).returning();
 
     if (!created) {
-      const [existing] = await db.select().from(tasks).where(eq(tasks.idempotencyKey, input.idempotencyKey)).limit(1);
+      const [existing] = await db.select().from(tasks).where(sameKey).limit(1);
+      if (!existing) return NextResponse.json({ error: "Duplicate request key." }, { status: 409 });
       return NextResponse.json({ task: existing, duplicate: true });
     }
     if (input.tagIds?.length) {

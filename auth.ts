@@ -12,25 +12,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   callbacks: {
     signIn: authConfig.callbacks.signIn,
     async jwt({ token, account, profile }) {
-      if (account && profile?.email === env.ALLOWED_EMAIL && account.refresh_token) {
-        await db.insert(googleConnection).values({
-          id: 1,
-          googleAccountEmail: env.ALLOWED_EMAIL,
-          encryptedRefreshToken: encryptToken(account.refresh_token),
-          scope: account.scope ?? "",
-          status: "connected",
-        }).onConflictDoUpdate({
-          target: googleConnection.id,
-          set: {
-            googleAccountEmail: env.ALLOWED_EMAIL,
-            encryptedRefreshToken: encryptToken(account.refresh_token),
-            scope: account.scope ?? "",
-            status: "connected",
-            updatedAt: new Date(),
-          },
-        });
-      } else if (account && profile?.email === env.ALLOWED_EMAIL) {
-        await db.update(googleConnection).set({ status: "connected", updatedAt: new Date() }).where(eq(googleConnection.id, 1));
+      // On sign-in, save this user's Google refresh token so their own calendar can be read later.
+      const email = profile?.email?.trim().toLowerCase();
+      if (account && email && account.refresh_token) {
+        const values = { googleAccountEmail: email, encryptedRefreshToken: encryptToken(account.refresh_token), scope: account.scope ?? "", status: "connected" as const };
+        await db.insert(googleConnection).values({ ownerEmail: email, ...values })
+          .onConflictDoUpdate({ target: googleConnection.ownerEmail, set: { ...values, updatedAt: new Date() } });
+      } else if (account && email) {
+        await db.update(googleConnection).set({ status: "connected", updatedAt: new Date() }).where(eq(googleConnection.ownerEmail, email));
       }
       return token;
     },

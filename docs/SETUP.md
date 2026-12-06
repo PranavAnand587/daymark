@@ -8,17 +8,17 @@
 4. Put both values in `.env.local` for local development and in the deployment provider's server environment for production.
 5. Run `npm run db:migrate`. It is safe to run again after new migrations are added.
 
-The app uses one owner's database and has no `user_id` columns or row-level auth layer.
+Sign-up is open: any Google account with a verified email can sign in. Every row carries `owner_email`, and every API query filters by the signed-in user's email, so each person's data is private.
 
 ## Google OAuth and Calendar
 
 1. In Google Cloud Console, create or select a project and enable the Google Calendar API.
-2. Configure the OAuth consent screen. Add `ALLOWED_EMAIL` as a test user while the app is in testing mode.
+2. Configure the OAuth consent screen. While it is in **Testing** mode only listed test users (max 100) can sign in; **publish** it so anyone can. Because the app asks for the sensitive `calendar.readonly` scope, users see an "unverified app" warning until Google verifies the app.
 3. Create an OAuth client of type **Web application**.
 4. Add `http://localhost:3000` as an authorized JavaScript origin for local work.
 5. Add `http://localhost:3000/api/auth/callback/google` as a local authorized redirect URI. For production, add `https://YOUR_APP_HOST/api/auth/callback/google`.
 6. Copy the client ID and secret into `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET`.
-7. The app requests `openid email profile https://www.googleapis.com/auth/calendar.readonly`, offline access, and consent. Sign in with the exact `ALLOWED_EMAIL` account.
+7. The app requests `openid email profile https://www.googleapis.com/auth/calendar.readonly`, offline access, and consent. Sign in with any Google account.
 8. Confirm Google events appear in Calendar and the Integrations settings show the connected account. If the refresh token is revoked, use **Reconnect Google**.
 
 The live OAuth flow, calendar selection, refresh-token rotation, and Google event display need manual verification with the configured account.
@@ -37,7 +37,7 @@ Generate `AUTH_SECRET` and `TOKEN_ENCRYPTION_KEY` with a secure random source. `
 
 ## Manual QA checklist
 
-- Sign in as `ALLOWED_EMAIL`; confirm another Google account is rejected.
+- Sign in with two different Google accounts; confirm each starts empty and cannot see the other's data.
 - Create a project, task, nested subtasks, and notes; reload and confirm they persist.
 - Check hard and soft deadlines independently, including timezone boundaries.
 - Create a time block, drag an unscheduled task onto Calendar, then move and resize it; refresh and confirm the times persisted.

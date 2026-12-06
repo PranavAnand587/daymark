@@ -6,7 +6,6 @@ const envSchema = z.object({
   AUTH_SECRET: z.string().min(1),
   AUTH_GOOGLE_ID: z.string().min(1),
   AUTH_GOOGLE_SECRET: z.string().min(1),
-  ALLOWED_EMAIL: z.string().email(),
   TOKEN_ENCRYPTION_KEY: z.string().min(1),
   AUTH_URL: z.string().url(),
 });

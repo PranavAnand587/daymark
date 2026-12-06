@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { db } from "@/db";
@@ -19,7 +19,7 @@ export async function PATCH(request: Request, context: RouteContext) {
     if (!body.ok) return body.response;
     const parsed = tagPatchSchema.safeParse(body.value);
     if (!parsed.success) return NextResponse.json({ error: "Invalid tag.", details: parsed.error.issues }, { status: 400 });
-    const [updated] = await db.update(tags).set({ ...parsed.data, updatedAt: new Date() }).where(eq(tags.id, id)).returning();
+    const [updated] = await db.update(tags).set({ ...parsed.data, updatedAt: new Date() }).where(and(eq(tags.id, id), eq(tags.ownerEmail, owner.email))).returning();
     if (!updated) return NextResponse.json({ error: "Tag not found." }, { status: 404 });
     return NextResponse.json({ tag: updated });
   } catch (error) {
@@ -34,7 +34,7 @@ export async function DELETE(_request: Request, context: RouteContext) {
   const { id } = await context.params;
   if (!uuidSchema.safeParse(id).success) return NextResponse.json({ error: "Invalid tag id." }, { status: 400 });
   try {
-    const [deleted] = await db.delete(tags).where(eq(tags.id, id)).returning({ id: tags.id });
+    const [deleted] = await db.delete(tags).where(and(eq(tags.id, id), eq(tags.ownerEmail, owner.email))).returning({ id: tags.id });
     if (!deleted) return NextResponse.json({ error: "Tag not found." }, { status: 404 });
     return NextResponse.json({ deleted: true });
   } catch {

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { notes } from "@/db/schema";
 import { requireOwner } from "@/lib/auth";
+import { ownsProject, ownsTask } from "@/db/ownership";
 import { readJsonBody } from "@/lib/http";
 import { noteCreateSchema, uuidSchema } from "@/lib/validation";
 
@@ -20,7 +21,7 @@ export async function GET(request: Request) {
     : taskId ? eq(notes.taskId, taskId)
       : general === "true" ? and(isNull(notes.projectId), isNull(notes.taskId)) : undefined;
   try {
-    const items = await db.select().from(notes).where(where).orderBy(desc(notes.updatedAt));
+    const items = await db.select().from(notes).where(and(eq(notes.ownerEmail, owner.email), where)).orderBy(desc(notes.updatedAt));
     return NextResponse.json({ notes: items });
   } catch {
     return NextResponse.json({ error: "Could not load notes." }, { status: 500 });
@@ -36,9 +37,13 @@ export async function POST(request: Request) {
   if (!parsed.success) return NextResponse.json({ error: "Invalid note.", details: parsed.error.issues }, { status: 400 });
   try {
     const input = parsed.data;
-    const [existing] = await db.select().from(notes).where(eq(notes.idempotencyKey, input.idempotencyKey)).limit(1);
+    const sameKey = and(eq(notes.idempotencyKey, input.idempotencyKey), eq(notes.ownerEmail, owner.email));
+    const [existing] = await db.select().from(notes).where(sameKey).limit(1);
     if (existing) return NextResponse.json({ note: existing, duplicate: true });
+    if (input.projectId && !await ownsProject(owner.email, input.projectId)) return NextResponse.json({ error: "Project not found." }, { status: 404 });
+    if (input.taskId && !await ownsTask(owner.email, input.taskId)) return NextResponse.json({ error: "Task not found." }, { status: 404 });
     const [created] = await db.insert(notes).values({
+      ownerEmail: owner.email,
       title: input.title,
       content: input.content,
       projectId: input.projectId ?? null,
@@ -46,7 +51,8 @@ export async function POST(request: Request) {
       idempotencyKey: input.idempotencyKey,
     }).onConflictDoNothing({ target: notes.idempotencyKey }).returning();
     if (!created) {
-      const [duplicate] = await db.select().from(notes).where(eq(notes.idempotencyKey, input.idempotencyKey)).limit(1);
+      const [duplicate] = await db.select().from(notes).where(sameKey).limit(1);
+      if (!duplicate) return NextResponse.json({ error: "Duplicate request key." }, { status: 409 });
       return NextResponse.json({ note: duplicate, duplicate: true });
     }
     return NextResponse.json({ note: created }, { status: 201 });

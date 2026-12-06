@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { projects, tasks, timeBlocks } from "@/db/schema";
 import { requireOwner } from "@/lib/auth";
+import { ownsTask } from "@/db/ownership";
 import { readJsonBody } from "@/lib/http";
 import { timeBlockCreateSchema, timeBlockListQuerySchema } from "@/lib/validation";
 
@@ -14,7 +15,7 @@ export async function GET(request: Request) {
   if (!parsed.success) return NextResponse.json({ error: "Invalid time-block range.", details: parsed.error.issues }, { status: 400 });
   try {
     const { start, end, taskId } = parsed.data;
-    const where = and(lt(timeBlocks.startAt, new Date(end)), gt(timeBlocks.endAt, new Date(start)), taskId ? eq(timeBlocks.taskId, taskId) : undefined);
+    const where = and(eq(timeBlocks.ownerEmail, owner.email), lt(timeBlocks.startAt, new Date(end)), gt(timeBlocks.endAt, new Date(start)), taskId ? eq(timeBlocks.taskId, taskId) : undefined);
     const blocks = await db.select({
       id: timeBlocks.id,
       taskId: timeBlocks.taskId,
@@ -46,13 +47,14 @@ export async function POST(request: Request) {
   if (!parsed.success) return NextResponse.json({ error: "Invalid time block.", details: parsed.error.issues }, { status: 400 });
   try {
     const input = parsed.data;
-    const [duplicate] = await db.select().from(timeBlocks).where(eq(timeBlocks.idempotencyKey, input.idempotencyKey)).limit(1);
+    const sameKey = and(eq(timeBlocks.idempotencyKey, input.idempotencyKey), eq(timeBlocks.ownerEmail, owner.email));
+    const [duplicate] = await db.select().from(timeBlocks).where(sameKey).limit(1);
     if (duplicate) return NextResponse.json({ timeBlock: duplicate, duplicate: true });
     if (input.taskId) {
-      const [task] = await db.select({ id: tasks.id }).from(tasks).where(eq(tasks.id, input.taskId)).limit(1);
-      if (!task) return NextResponse.json({ error: "Task not found." }, { status: 404 });
+      if (!await ownsTask(owner.email, input.taskId)) return NextResponse.json({ error: "Task not found." }, { status: 404 });
     }
     const [created] = await db.insert(timeBlocks).values({
+      ownerEmail: owner.email,
       taskId: input.taskId ?? null,
       title: input.title,
       startAt: new Date(input.startAt),
@@ -60,7 +62,8 @@ export async function POST(request: Request) {
       idempotencyKey: input.idempotencyKey,
     }).onConflictDoNothing({ target: timeBlocks.idempotencyKey }).returning();
     if (!created) {
-      const [existing] = await db.select().from(timeBlocks).where(eq(timeBlocks.idempotencyKey, input.idempotencyKey)).limit(1);
+      const [existing] = await db.select().from(timeBlocks).where(sameKey).limit(1);
+      if (!existing) return NextResponse.json({ error: "Duplicate request key." }, { status: 409 });
       return NextResponse.json({ timeBlock: existing, duplicate: true });
     }
     return NextResponse.json({ timeBlock: created }, { status: 201 });

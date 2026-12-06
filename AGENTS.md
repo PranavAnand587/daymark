@@ -1,6 +1,6 @@
 # AGENTS.md — Daymark   (place at repo root)
 
-Daymark is a **single-user** personal planner: projects, nested tasks, notes, hard/soft deadlines, calendar time-blocking, and the owner's Google Calendar events shown read-only. One owner, one Google account. It is not a multi-tenant product.
+Daymark is a personal planner that **anyone with a Google account can sign up for; each person's data is fully private**: projects, nested tasks, notes, hard/soft deadlines, calendar time-blocking, and each person's own Google Calendar events shown read-only. Not a team/collaboration product: nothing is shared between users.
 
 ## Read first, in this order
 1. `docs/SPEC.md` — what to build. Source of truth. Do not re-ask decisions it already makes.
@@ -16,7 +16,7 @@ Daymark is a **single-user** personal planner: projects, nested tasks, notes, ha
 - Use current stable, mutually compatible versions. If a package's API differs from what you remember, read its installed types/README rather than guessing.
 
 ## Hard rules
-- **No** Supabase Auth, `supabase-js`, RLS, or `user_id` columns. Instead, every `/api` route handler calls `requireOwner()` first (session exists AND `session.user.email === process.env.ALLOWED_EMAIL`, else 401). Sign-in is rejected for any other email.
+- **No** Supabase Auth, `supabase-js`, or RLS. Every data table has an `owner_email` column (the signed-in Google email, lowercased); `settings` and `google_connection` are keyed by it. Every `/api` route handler calls `requireOwner()` first (no session email → 401) and **every query filters by `owner.email`**; ids a request references (projectId, parentId, taskId, tagIds) must be checked with `src/db/ownership.ts`. Sign-up is open: any Google account with a verified email can sign in; there is no allow-list.
 - Secrets never reach the browser. Only `NEXT_PUBLIC_*` vars are client-visible, and there should be almost none.
 - Google refresh tokens are stored **encrypted** (AES-256-GCM, key from `TOKEN_ENCRYPTION_KEY`). Never log tokens.
 - All timestamps stored UTC (`timestamptz`); deadlines stored as `date`. Display in the timezone from settings (default `Asia/Kolkata`).
@@ -24,7 +24,7 @@ Daymark is a **single-user** personal planner: projects, nested tasks, notes, ha
 - Never silently cascade destructive actions: confirm dialogs must state counts (subtasks, time blocks).
 - No mock data in the app. A dev-only `db:seed` script is allowed.
 - No placeholder buttons or dead links. If a control isn't implemented, don't render it.
-- **Out of scope for V1** (do not build, do not stub): Android widget, AI features, reminders/notifications/push, recurring tasks, task dependencies, attachments, writing events to Google Calendar, two-way Google sync, offline capture queue, multi-user, gamification, charts/analytics.
+- **Out of scope for V1** (do not build, do not stub): Android widget, AI features, reminders/notifications/push, recurring tasks, task dependencies, attachments, writing events to Google Calendar, two-way Google sync, offline capture queue, gamification, charts/analytics.
 - Do not claim anything works unless you ran it. Do not fabricate test results. If something needs credentials you don't have, implement it fully, then say exactly what remains to verify.
 
 ## Conventions
