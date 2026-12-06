@@ -33,6 +33,9 @@ interface FocusEvent { id: string; title: string; taskId?: string; kind: "time-b
 
 const viewOrder = ["timeGridDay", "timeGridWeek", "dayGridMonth", "listWeek"];
 
+/** How long Google events stay cached in the browser; also how often the open calendar re-reads them. */
+const GOOGLE_STALE_MS = 5 * 60_000;
+
 function subscribeUnscheduledPanel(callback: () => void) {
   window.addEventListener("storage", callback);
   window.addEventListener("daymark:unscheduled-panel", callback);
@@ -61,6 +64,7 @@ function CalendarScreen() {
   const remove = useDeleteTimeBlock();
   const openTask = useUIStore((state) => state.openTask);
   const calendarRef = useRef<FullCalendar>(null);
+  const refetchSource = useCallback((id: "daymark" | "google") => calendarRef.current?.getApi().getEventSourceById(id)?.refetch(), []);
   const unscheduledRef = useRef<HTMLDivElement>(null);
   const [title, setTitle] = useState("");
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -137,17 +141,18 @@ function CalendarScreen() {
   }, []);
 
   useEffect(() => {
-    const refreshVisibleCalendar = () => {
-      if (document.visibilityState === "visible") calendarRef.current?.getApi().refetchEvents();
-    };
+    const visible = () => document.visibilityState === "visible";
+    // Focus only reloads Daymark's own blocks; Google is re-read on the interval or on an explicit refresh.
+    const refreshVisibleCalendar = () => { if (visible()) refetchSource("daymark"); };
+    const refreshAll = () => { if (visible()) calendarRef.current?.getApi().refetchEvents(); };
     const refreshGoogleEvents = () => {
-      void queryClient.invalidateQueries({ queryKey: ["google-events"] }).then(refreshVisibleCalendar);
+      void queryClient.invalidateQueries({ queryKey: ["google-events"] }).then(() => refetchSource("google"));
     };
-    const interval = window.setInterval(refreshVisibleCalendar, 5 * 60_000);
+    const interval = window.setInterval(refreshAll, GOOGLE_STALE_MS);
     window.addEventListener("focus", refreshVisibleCalendar);
     window.addEventListener("daymark:refresh-calendar", refreshGoogleEvents);
     return () => { window.clearInterval(interval); window.removeEventListener("focus", refreshVisibleCalendar); window.removeEventListener("daymark:refresh-calendar", refreshGoogleEvents); };
-  }, [queryClient]);
+  }, [queryClient, refetchSource]);
 
   const loadEvents = useCallback(async (info: { start: Date; end: Date; startStr: string; endStr: string }, success: (events: EventInput[]) => void, failure: (error: Error) => void) => {
     try {
@@ -157,7 +162,7 @@ function CalendarScreen() {
       });
       const [blockResponse, taskResponse] = await Promise.all([
         apiRequest<{ timeBlocks: TimeBlock[] }>(`/api/time-blocks?${query}`),
-        apiRequest<{ items: Task[] }>("/api/tasks?view=upcoming&limit=100"),
+        showDeadlines ? apiRequest<{ items: Task[] }>("/api/tasks?view=upcoming&limit=100") : Promise.resolve({ items: [] as Task[] }),
       ]);
       const events: EventInput[] = blockResponse.timeBlocks.filter((block) => block.status !== "cancelled").map((block) => ({
         id: block.id,
@@ -215,7 +220,7 @@ function CalendarScreen() {
         const googleEvents = await queryClient.fetchQuery({
           queryKey: ["google-events", googleRange.get("start"), googleRange.get("end")],
           queryFn: async () => (await apiRequest<{ events: NormalizedGoogleEvent[] }>(googleUrl)).events,
-          staleTime: 120_000,
+          staleTime: GOOGLE_STALE_MS,
         });
         setGoogleError(null);
         events.push(...googleEvents.map((event): EventInput => ({
@@ -242,7 +247,7 @@ function CalendarScreen() {
   const googleSource = useCallback<EventSourceFunc>((info, success) => {
     void loadGoogleEvents(info, success);
   }, [loadGoogleEvents]);
-  const eventSources = useMemo(() => [eventSource, googleSource], [eventSource, googleSource]);
+  const eventSources = useMemo(() => [{ id: "daymark", events: eventSource }, { id: "google", events: googleSource }], [eventSource, googleSource]);
 
   function openCreate(start: Date, end: Date, taskId = "", taskTitle = "") {
     const startDate = DateTime.fromJSDate(start).setZone(timeZone);
@@ -262,7 +267,7 @@ function CalendarScreen() {
     const blockTitle = title.trim() || task?.title || "Focus block";
     if (!start.isValid || !end.isValid || end <= start) return;
     create.mutate({ taskId: createTaskId || null, title: blockTitle, startAt: start.toISO()!, endAt: end.toISO()! }, {
-      onSuccess: () => { setSelection(null); calendarRef.current?.getApi().refetchEvents(); },
+      onSuccess: () => { setSelection(null); refetchSource("daymark"); },
     });
   }
 
@@ -277,12 +282,12 @@ function CalendarScreen() {
 
   function eventDrop(info: EventDropArg) {
     if (!info.event.start || !info.event.end) { info.revert(); return; }
-    update.mutate({ id: info.event.id, startAt: info.event.start.toISOString(), endAt: info.event.end.toISOString() }, { onError: () => info.revert(), onSuccess: () => calendarRef.current?.getApi().refetchEvents() });
+    update.mutate({ id: info.event.id, startAt: info.event.start.toISOString(), endAt: info.event.end.toISOString() }, { onError: () => info.revert() }); // the event is already where it was dropped
   }
 
   function eventResize(info: EventResizeDoneArg) {
     if (!info.event.start || !info.event.end) { info.revert(); return; }
-    update.mutate({ id: info.event.id, startAt: info.event.start.toISOString(), endAt: info.event.end.toISOString() }, { onError: () => info.revert(), onSuccess: () => calendarRef.current?.getApi().refetchEvents() });
+    update.mutate({ id: info.event.id, startAt: info.event.start.toISOString(), endAt: info.event.end.toISOString() }, { onError: () => info.revert() }); // the event is already where it was dropped
   }
 
   function eventReceive(info: EventReceiveArg) {
@@ -293,8 +298,8 @@ function CalendarScreen() {
     const blockEnd = info.event.end ?? new Date(start.getTime() + getDefaultDuration(task.estimatedMinutes, duration) * 60_000);
     info.event.remove();
     create.mutate({ taskId: task.id, title: task.title, startAt: start.toISOString(), endAt: blockEnd.toISOString() }, { onSuccess: ({ timeBlock }) => {
-      calendarRef.current?.getApi().refetchEvents();
-      toast("Scheduled", { action: { label: "Undo", onClick: () => remove.mutate(timeBlock.id) } });
+      refetchSource("daymark");
+      toast("Scheduled", { action: { label: "Undo", onClick: () => remove.mutate(timeBlock.id, { onSuccess: () => refetchSource("daymark") }) } });
     } });
   }
 
@@ -361,7 +366,7 @@ function CalendarScreen() {
     </main>
 
     <Dialog open={Boolean(selection)} onOpenChange={(open) => { if (!open) setSelection(null); }}><DialogContent aria-describedby="block-create-description"><DialogTitle className="dialog-title">New time block</DialogTitle><DialogDescription id="block-create-description" className="dialog-description">Choose a title and time. Time blocks do not change task deadlines.</DialogDescription><form className="calendar-create-form" onSubmit={submitBlock}><label>Title<input autoFocus value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Focus block" /></label><label>Task<select value={createTaskId} onChange={(event) => setCreateTaskId(event.target.value)}><option value="">No task</option>{allTasks.filter((task) => task.status !== "done" && task.status !== "cancelled").map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}</select></label><label>Start<input type="datetime-local" value={createStart} onChange={(event) => setCreateStart(event.target.value)} required /></label><label>End<input type="datetime-local" value={createEnd} onChange={(event) => setCreateEnd(event.target.value)} required /></label><div className="dialog-actions"><button className="secondary-button" type="button" onClick={() => setSelection(null)}>Cancel</button><button className="primary-button" type="submit" disabled={create.isPending}>{create.isPending ? "Saving…" : "Create block"}</button></div></form></DialogContent></Dialog>
-    <Dialog open={focusOpen} onOpenChange={setFocusOpen}><DialogContent aria-describedby="block-actions-description"><DialogTitle className="dialog-title">{focusEvent?.title}</DialogTitle><DialogDescription id="block-actions-description" className="dialog-description">{focusEvent?.startAt ? focusEvent.allDay ? `${DateTime.fromISO(focusEvent.startAt, { zone: timeZone }).toFormat("cccc, LLL d")} · All day` : `${DateTime.fromISO(focusEvent.startAt).setZone(timeZone).toFormat("cccc, LLL d · h:mm a")}–${DateTime.fromISO(focusEvent.endAt ?? focusEvent.startAt).setZone(timeZone).toFormat("h:mm a")}` : "Time block actions"}</DialogDescription>{focusEvent?.kind === "google-event" ? <div className="google-event-detail"><p>{focusEvent.calendarName}</p>{focusEvent.location && <p>{focusEvent.location}</p>}{focusEvent.htmlLink && <a className="text-button" href={focusEvent.htmlLink} target="_blank" rel="noreferrer">Open in Google Calendar</a>}</div> : <div className="calendar-event-actions">{focusEvent?.taskId && <button className="secondary-button" onClick={() => { openTask(focusEvent.taskId!); setFocusOpen(false); }}>Open task</button>}<button className="secondary-button" onClick={() => { if (focusEvent) update.mutate({ id: focusEvent.id, status: focusEvent.blockStatus === "completed" ? "planned" : "completed" }, { onSuccess: () => { setFocusOpen(false); calendarRef.current?.getApi().refetchEvents(); } }); }}>{focusEvent?.blockStatus === "completed" ? "Mark planned" : "Mark done"}</button><button className="danger-button" onClick={() => { if (focusEvent) remove.mutate(focusEvent.id, { onSuccess: () => { setFocusOpen(false); calendarRef.current?.getApi().refetchEvents(); } }); }}><Trash2 size={14} />Unschedule</button></div>}</DialogContent></Dialog>
+    <Dialog open={focusOpen} onOpenChange={setFocusOpen}><DialogContent aria-describedby="block-actions-description"><DialogTitle className="dialog-title">{focusEvent?.title}</DialogTitle><DialogDescription id="block-actions-description" className="dialog-description">{focusEvent?.startAt ? focusEvent.allDay ? `${DateTime.fromISO(focusEvent.startAt, { zone: timeZone }).toFormat("cccc, LLL d")} · All day` : `${DateTime.fromISO(focusEvent.startAt).setZone(timeZone).toFormat("cccc, LLL d · h:mm a")}–${DateTime.fromISO(focusEvent.endAt ?? focusEvent.startAt).setZone(timeZone).toFormat("h:mm a")}` : "Time block actions"}</DialogDescription>{focusEvent?.kind === "google-event" ? <div className="google-event-detail"><p>{focusEvent.calendarName}</p>{focusEvent.location && <p>{focusEvent.location}</p>}{focusEvent.htmlLink && <a className="text-button" href={focusEvent.htmlLink} target="_blank" rel="noreferrer">Open in Google Calendar</a>}</div> : <div className="calendar-event-actions">{focusEvent?.taskId && <button className="secondary-button" onClick={() => { openTask(focusEvent.taskId!); setFocusOpen(false); }}>Open task</button>}<button className="secondary-button" onClick={() => { if (focusEvent) update.mutate({ id: focusEvent.id, status: focusEvent.blockStatus === "completed" ? "planned" : "completed" }, { onSuccess: () => { setFocusOpen(false); refetchSource("daymark"); } }); }}>{focusEvent?.blockStatus === "completed" ? "Mark planned" : "Mark done"}</button><button className="danger-button" onClick={() => { if (focusEvent) remove.mutate(focusEvent.id, { onSuccess: () => { setFocusOpen(false); refetchSource("daymark"); } }); }}><Trash2 size={14} />Unschedule</button></div>}</DialogContent></Dialog>
   </>;
 }
 

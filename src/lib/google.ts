@@ -17,10 +17,14 @@ export class GoogleApiError extends Error {
 
 interface TokenCache { accessToken: string; expiresAt: number }
 const tokenCache = new Map<string, TokenCache>(); // per user, so one person's token never serves another
+// shortcut: per-instance memory, so each cold serverless instance asks Google once; move to the DB if that shows up in quota.
+const calendarListCache = new Map<string, { calendars: GoogleCalendarInfo[]; expiresAt: number }>();
+const CALENDAR_LIST_TTL_MS = 10 * 60_000;
 
 async function setNeedsReauth(ownerEmail: string) {
   await db.update(googleConnection).set({ status: "needs_reauth", updatedAt: new Date() }).where(eq(googleConnection.ownerEmail, ownerEmail));
   tokenCache.delete(ownerEmail);
+  calendarListCache.delete(ownerEmail);
 }
 
 export async function getGoogleAccessToken(ownerEmail: string) {
@@ -85,7 +89,10 @@ export interface GoogleCalendarInfo {
   accessRole: string;
 }
 
-export async function getGoogleCalendars(ownerEmail: string): Promise<GoogleCalendarInfo[]> {
+/** The user's calendar list. Events only need it for names and colors, so they reuse a recent copy; Settings asks for `fresh`. */
+export async function getGoogleCalendars(ownerEmail: string, { fresh = false } = {}): Promise<GoogleCalendarInfo[]> {
+  const cached = calendarListCache.get(ownerEmail);
+  if (!fresh && cached && cached.expiresAt > Date.now()) return cached.calendars;
   const calendars: GoogleCalendarInfo[] = [];
   let pageToken: string | undefined;
   do {
@@ -104,6 +111,7 @@ export async function getGoogleCalendars(ownerEmail: string): Promise<GoogleCale
     })));
     pageToken = result.nextPageToken;
   } while (pageToken);
+  calendarListCache.set(ownerEmail, { calendars, expiresAt: Date.now() + CALENDAR_LIST_TTL_MS });
   return calendars;
 }
 
