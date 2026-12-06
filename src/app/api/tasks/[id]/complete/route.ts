@@ -1,0 +1,37 @@
+import { and, eq, inArray } from "drizzle-orm";
+import { NextResponse } from "next/server";
+import { db } from "@/db";
+import { tasks } from "@/db/schema";
+import { requireOwner } from "@/lib/auth";
+import { getDescendantIds } from "@/lib/hierarchy";
+import { readJsonBody } from "@/lib/http";
+import { taskCompleteSchema, uuidSchema } from "@/lib/validation";
+
+type RouteContext = { params: Promise<{ id: string }> };
+
+export async function POST(request: Request, context: RouteContext) {
+  const owner = await requireOwner();
+  if (owner.response) return owner.response;
+  const { id } = await context.params;
+  if (!uuidSchema.safeParse(id).success) return NextResponse.json({ error: "Invalid task id." }, { status: 400 });
+  const body = await readJsonBody(request);
+  if (!body.ok) return body.response;
+  const parsed = taskCompleteSchema.safeParse(body.value);
+  if (!parsed.success) return NextResponse.json({ error: "Invalid completion request.", details: parsed.error.issues }, { status: 400 });
+  const [task] = await db.select().from(tasks).where(eq(tasks.id, id)).limit(1);
+  if (!task) return NextResponse.json({ error: "Task not found." }, { status: 404 });
+  const all = await db.select({ id: tasks.id, parentId: tasks.parentId, projectId: tasks.projectId }).from(tasks);
+  const descendants = getDescendantIds(id, all);
+  const openRows = descendants.length
+    ? await db.select({ id: tasks.id }).from(tasks).where(and(inArray(tasks.id, descendants), inArray(tasks.status, ["inbox", "next", "in_progress", "waiting"])))
+    : [];
+  const now = new Date();
+  await db.transaction(async (tx) => {
+    await tx.update(tasks).set({ status: "done", completedAt: now, updatedAt: now }).where(eq(tasks.id, id));
+    if (parsed.data.completeSubtasks && openRows.length) {
+      await tx.update(tasks).set({ status: "done", completedAt: now, updatedAt: now })
+        .where(inArray(tasks.id, openRows.map((row) => row.id)));
+    }
+  });
+  return NextResponse.json({ completed: true, openSubtaskCount: openRows.length, completedSubtasks: parsed.data.completeSubtasks ? openRows.length : 0 });
+}
