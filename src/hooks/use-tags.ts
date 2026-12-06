@@ -18,3 +18,12 @@ export function useCreateTag() {
     onError: (error) => toast.error(error.message),
   });
 }
+
+export function useDeleteTag() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => apiRequest<{ deleted: boolean }>(`/api/tags/${id}`, { method: "DELETE" }),
+    onSuccess: () => { for (const key of ["tags", "tasks", "tasks-infinite", "task"]) client.invalidateQueries({ queryKey: [key] }); },
+    onError: (error) => toast.error(error.message),
+  });
+}

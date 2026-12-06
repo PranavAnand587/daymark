@@ -32,7 +32,7 @@ function ScheduleTask({ task, timezone, defaultDuration }: { task: Task; timezon
   }
 
   return <Popover open={open} onOpenChange={setOpen}>
-    <PopoverTrigger asChild><button className="text-button schedule-trigger"><CalendarClock size={14} />Schedule</button></PopoverTrigger>
+    <PopoverTrigger asChild><button className="text-button schedule-trigger" aria-label={`Schedule ${task.title}`}><CalendarClock size={14} /><span className="schedule-label">Schedule</span></button></PopoverTrigger>
     <PopoverContent className="schedule-popover" align="end">
       <form onSubmit={schedule}>
         <strong>Schedule task</strong>
@@ -78,7 +78,7 @@ export default function TodayPage() {
     <header className="page-header"><h1 className="page-title">Today</h1><span>{now.toFormat("cccc, LLLL d")}</span></header>
     <main className="page-content today-content" aria-label="Today">
       {isLoading ? <Skeleton /> : queryError ? <ErrorState message={queryError.error.message} onRetry={() => void Promise.all([settings.refetch(), deadlineQuery.refetch(), readyNext.refetch(), readyProgress.refetch(), done.refetch(), blocks.refetch()])} /> : <>
-        {overdue.length > 0 && <section className="today-section"><h2>Overdue</h2><div className="task-list">{overdue.map((task) => <div className="today-task-row" key={task.id}><TaskRow task={task} onOpen={() => openTask(task.id)} /></div>)}</div></section>}
+        {overdue.length > 0 && <section className="today-section"><h2>Overdue</h2><div className="task-list">{overdue.map((task) => <TaskRow key={task.id} task={task} onOpen={() => openTask(task.id)} />)}</div></section>}
 
         <section className="today-section"><h2>Scheduled today</h2>{blockRows.length ? <ol className="today-schedule">{blockRows.map((block) => {
           const startTime = DateTime.fromISO(block.startAt).setZone(timezone);
@@ -90,9 +90,9 @@ export default function TodayPage() {
           </li>;
         })}</ol> : <p className="today-clear">Your schedule is clear.</p>}</section>
 
-        {dueToday.length > 0 && <section className="today-section"><h2>Due today</h2><div className="task-list">{dueToday.map((task) => <div className="today-task-row" key={task.id}><TaskRow task={task} onOpen={() => openTask(task.id)} /></div>)}</div></section>}
+        {dueToday.length > 0 && <section className="today-section"><h2>Due today</h2><div className="task-list">{dueToday.map((task) => <TaskRow key={task.id} task={task} onOpen={() => openTask(task.id)} />)}</div></section>}
 
-        {readyTasks.length > 0 && <section className="today-section" id="ready-to-schedule"><h2>Ready to schedule</h2><div className="task-list">{readyTasks.map((task) => <div className="today-task-row" key={task.id}><TaskRow task={task} onOpen={() => openTask(task.id)} /><ScheduleTask task={task} timezone={timezone} defaultDuration={settings.data?.settings.defaultDurationMinutes ?? 60} /></div>)}</div></section>}
+        {readyTasks.length > 0 && <section className="today-section" id="ready-to-schedule"><h2>Ready to schedule</h2><div className="task-list">{readyTasks.map((task) => <TaskRow key={task.id} task={task} onOpen={() => openTask(task.id)} actions={<ScheduleTask task={task} timezone={timezone} defaultDuration={settings.data?.settings.defaultDurationMinutes ?? 60} />} />)}</div></section>}
 
         {doneToday.length > 0 && <details className="today-section done-today"><summary><ChevronDown size={14} />Done today <span>{doneToday.length}</span></summary><div className="task-list">{doneToday.map((task) => <TaskRow key={task.id} task={task} onOpen={() => openTask(task.id)} />)}</div></details>}
         {!overdue.length && !blockRows.length && !dueToday.length && !readyTasks.length && !doneToday.length && <EmptyState title="All clear for today." description="Capture a task with Q or open your upcoming deadlines." action={<Link className="text-button" href="/upcoming">View upcoming</Link>} />}

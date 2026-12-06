@@ -43,3 +43,12 @@ export function useUpdateNote() {
     onError: (error) => toast.error(error.message),
   });
 }
+
+export function useDeleteNote() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => apiRequest<{ deleted: boolean }>(`/api/notes/${id}`, { method: "DELETE" }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["notes"] }),
+    onError: (error) => toast.error(error.message),
+  });
+}

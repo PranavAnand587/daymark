@@ -49,7 +49,7 @@ export function QuickCapture() {
   return <Dialog open={open} onOpenChange={(value) => value ? useUIStore.getState().openCapture() : close()}>
     <DialogContent className="capture-dialog" aria-describedby="capture-description">
       <DialogTitle className="dialog-title">Quick capture</DialogTitle><DialogDescription id="capture-description" className="dialog-description">Add a task to your inbox or choose a project.</DialogDescription>
-      <div className="capture-mode" role="tablist" aria-label="Capture type"><button role="tab" aria-selected={mode === "task"} onClick={() => setMode("task")}>Task</button><button role="tab" aria-selected={mode === "note"} onClick={() => setMode("note")}>Note</button></div>
+      <div className="capture-mode segmented" role="tablist" aria-label="Capture type" style={{ "--segments": 2, "--active": mode === "task" ? 0 : 1 } as React.CSSProperties}><button role="tab" aria-selected={mode === "task"} onClick={() => setMode("task")}>Task</button><button role="tab" aria-selected={mode === "note"} onClick={() => setMode("note")}>Note</button></div>
       <form onSubmit={submit}>
         <input ref={input} className="capture-title" value={title} onChange={(event) => setTitle(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && event.shiftKey) { event.preventDefault(); save(true); } }} placeholder={mode === "task" ? "What needs doing?" : "Note title"} autoFocus maxLength={mode === "task" ? 500 : 200} />
         {mode === "note" && <textarea className="capture-note-content" value={noteContent} onChange={(event) => setNoteContent(event.target.value)} placeholder="Write a note" aria-label="Note content" />}

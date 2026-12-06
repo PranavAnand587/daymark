@@ -24,8 +24,13 @@ export interface Task {
 }
 
 // "tasks-infinite" (All tasks page) is not matched by the ["tasks"] prefix, so refresh both.
-export function invalidateTaskLists(client: QueryClient) {
-  return Promise.all([client.invalidateQueries({ queryKey: ["tasks"] }), client.invalidateQueries({ queryKey: ["tasks-infinite"] })]);
+export function invalidateTaskLists(client: QueryClient, deletedId?: string) {
+  return Promise.all([
+    client.invalidateQueries({ queryKey: ["tasks"] }),
+    client.invalidateQueries({ queryKey: ["tasks-infinite"] }),
+    // Expanded subtask lists refresh too; a just-deleted task's own tree would only 404.
+    client.invalidateQueries({ queryKey: ["task-tree"], predicate: (query) => query.queryKey[1] !== deletedId }),
+  ]);
 }
 
 interface TaskListResponse { items: Task[]; nextCursor: string | null }
@@ -68,6 +73,14 @@ export function useTask(id: string | null) {
   });
 }
 
+export function useTaskTree(id: string, enabled = true) {
+  return useQuery({
+    queryKey: ["task-tree", id],
+    queryFn: () => apiRequest<{ descendants: Task[] }>(`/api/tasks/${id}/tree`),
+    enabled,
+  });
+}
+
 export function useCreateTask() {
   const client = useQueryClient();
   return useMutation({
@@ -88,8 +101,10 @@ export function useUpdateTask() {
       await client.cancelQueries({ queryKey: ["tasks"] });
       const previous = client.getQueriesData<TaskListResponse>({ queryKey: ["tasks"] });
       client.setQueriesData<TaskListResponse>({ queryKey: ["tasks"] }, (value) => value && ({ ...value, items: value.items.map((task) => task.id === id ? { ...task, ...patch } : task) }));
-      client.setQueryData<{ task: Task }>(["task", id], (value) => value && ({ task: { ...value.task, ...patch } }));
-      return { previous };
+      client.setQueryData<{ task: Task }>(["task", id], (value) => value && { ...value, task: { ...value.task, ...patch } }); // keep counts
+      const previousTrees = client.getQueriesData<{ descendants: Task[] }>({ queryKey: ["task-tree"] });
+      client.setQueriesData<{ descendants: Task[] }>({ queryKey: ["task-tree"] }, (value) => value && ({ ...value, descendants: value.descendants.map((task) => task.id === id ? { ...task, ...patch } : task) }));
+      return { previous: [...previous, ...previousTrees] as [readonly unknown[], unknown][] };
     },
     onError: (error, _variables, context) => {
       context?.previous.forEach(([key, value]) => client.setQueryData(key, value));
@@ -119,7 +134,11 @@ export function useDeleteTask() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => apiRequest<{ deleted: boolean }>(`/api/tasks/${id}`, { method: "DELETE" }),
-    onSuccess: () => invalidateTaskLists(client),
+    onSuccess: (_data, id) => Promise.all([
+      invalidateTaskLists(client, id),
+      // Parents' subtask counts change; skip the deleted task itself, which would 404.
+      client.invalidateQueries({ queryKey: ["task"], predicate: (query) => query.queryKey[1] !== id }),
+    ]),
     onError: (error) => toast.error(error.message),
   });
 }

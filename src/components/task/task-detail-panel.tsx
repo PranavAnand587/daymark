@@ -8,34 +8,17 @@ import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { ErrorState } from "@/components/task/error-state";
 import { Skeleton } from "@/components/task/skeleton";
-import { invalidateTaskLists, useCreateTask, useDeleteTask, useTask, useUpdateTask } from "@/hooks/use-tasks";
+import { invalidateTaskLists, useCreateTask, useDeleteTask, useTask, useTaskTree, useUpdateTask } from "@/hooks/use-tasks";
+import { countOpenBelow, taskDeleteSummary, TaskRow } from "@/components/task/task-row";
 import { useProjects } from "@/hooks/use-projects";
 import { useCreateNote, useNotes } from "@/hooks/use-notes";
 import { useCreateTag, useTags } from "@/hooks/use-tags";
 import { apiRequest } from "@/lib/api-client";
 import { useUIStore } from "@/stores/ui-store";
-import { TaskCheckbox } from "@/components/task/task-checkbox";
 import { TagChip } from "@/components/task/tag-chip";
 import { DateTime } from "luxon";
 import { useTimeBlocks, useCreateTimeBlock, useDeleteTimeBlock } from "@/hooks/use-time-blocks";
 import { useSettings } from "@/hooks/use-settings";
-
-interface TaskTreeItem { id: string; parentId: string | null; title: string; status: string }
-
-function TaskTreeRow({ item, all, level }: { item: TaskTreeItem; all: TaskTreeItem[]; level: number }) {
-  const openTask = useUIStore((state) => state.openTask);
-  const update = useUpdateTask();
-  const children = all.filter((task) => task.parentId === item.id);
-  const [expanded, setExpanded] = useState(true);
-  return <div>
-    <div className="subtask-row" style={{ paddingLeft: `${Math.min(level, 4) * 16}px` }}>
-      {children.length ? <button className="tree-toggle" onClick={() => setExpanded((value) => !value)} aria-label={expanded ? "Collapse subtasks" : "Expand subtasks"}>{expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</button> : <span className="tree-spacer" />}
-      <TaskCheckbox checked={item.status === "done"} onChange={() => update.mutate({ id: item.id, status: item.status === "done" ? "next" : "done" })} label={`${item.status === "done" ? "Uncomplete" : "Complete"} ${item.title}`} />
-      <button className={`subtask-title${item.status === "done" ? " task-title-done" : ""}`} onClick={() => openTask(item.id)} title={item.title}>{item.title}</button>
-    </div>
-    {expanded && children.map((child) => <TaskTreeRow key={child.id} item={child} all={all} level={level + 1} />)}
-  </div>;
-}
 
 export function TaskDetailPanel({ taskId, closing = false }: { taskId: string; closing?: boolean }) {
   const close = useUIStore((state) => state.closeTask);
@@ -45,10 +28,7 @@ export function TaskDetailPanel({ taskId, closing = false }: { taskId: string; c
   const queryClient = useQueryClient();
   const router = useRouter();
   const detail = useTask(taskId);
-  const tree = useQuery({
-    queryKey: ["task-tree", taskId],
-    queryFn: () => apiRequest<{ descendants: TaskTreeItem[] }>(`/api/tasks/${taskId}/tree`),
-  });
+  const tree = useTaskTree(taskId);
   const projects = useProjects();
   const allTasks = useQuery({ queryKey: ["tasks", "parent-picker"], queryFn: () => apiRequest<{ items: { id: string; title: string; parentId: string | null }[] }>("/api/tasks?view=all&limit=100") });
   const now = DateTime.utc();
@@ -151,7 +131,7 @@ export function TaskDetailPanel({ taskId, closing = false }: { taskId: string; c
   }
 
   return <aside className="task-detail-panel" aria-label="Task details" {...panelMotion}>
-    <div className="detail-header"><span>Task details</span><button className="icon-button" onClick={close} aria-label="Close task details"><X size={16} /></button></div>
+    <div className="detail-header"><span>Task details</span><div className="detail-header-actions"><button className="icon-button danger-icon-button" onClick={() => setConfirmDelete(true)} aria-label="Delete task" title="Delete task"><Trash2 size={16} /></button><button className="icon-button" onClick={close} aria-label="Close task details"><X size={16} /></button></div></div>
     <div className="detail-body">
       <div className="detail-title-row"><button className="task-checkbox detail-checkbox" role="checkbox" aria-checked={task.status === "done"} aria-label={task.status === "done" ? "Uncomplete task" : "Complete task"} onClick={() => task.status === "done" ? update.mutate({ id: task.id, status: "next" }) : openSubtasks ? setConfirmComplete(true) : void complete(false)}>{task.status === "done" && <Check size={13} />}</button>
         <input className="detail-title-input" value={title ?? task.title} onChange={(event) => setTitle(event.target.value)} onBlur={(event) => finish("title", event.target.value)} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} />
@@ -177,7 +157,7 @@ export function TaskDetailPanel({ taskId, closing = false }: { taskId: string; c
       <section className="detail-section">
         <button className="section-toggle" onClick={() => setShowSubtasks((value) => !value)}>{showSubtasks ? <ChevronDown size={15} /> : <ChevronRight size={15} />}<span>Subtasks</span><small>{children.filter((child) => child.status === "done").length}/{children.length}</small></button>
         {showSubtasks && <>
-          {tree.isPending ? <Skeleton rows={2} /> : tree.isError ? <ErrorState message={tree.error.message} onRetry={() => void tree.refetch()} /> : <div className="detail-subtasks">{children.map((child) => <TaskTreeRow key={child.id} item={child} all={tree.data.descendants} level={1} />)}</div>}
+          {tree.isPending ? <Skeleton rows={2} /> : tree.isError ? <ErrorState message={tree.error.message} onRetry={() => void tree.refetch()} /> : <div className="detail-subtasks">{children.map((child) => <TaskRow key={child.id} nested task={{ ...child, openSubtaskCount: countOpenBelow(child.id, tree.data.descendants) }} descendants={tree.data.descendants} />)}</div>}
           <form className="subtask-add" onSubmit={addSubtask}><Plus size={14} /><input value={newSubtask} onChange={(event) => setNewSubtask(event.target.value)} placeholder="Add a subtask" aria-label="Add a subtask" /><button type="submit" disabled={!newSubtask.trim() || create.isPending}>Add</button></form>
         </>}
       </section>
@@ -200,7 +180,7 @@ export function TaskDetailPanel({ taskId, closing = false }: { taskId: string; c
       <div className="detail-danger-zone"><button className="text-button" onClick={() => setConfirmDelete(true)}><Trash2 size={14} />Delete task</button><span>Created {new Date(task.createdAt).toLocaleDateString()}</span><span>Updated {new Date(task.updatedAt).toLocaleDateString()}</span>{task.completedAt && <span>Completed {new Date(task.completedAt).toLocaleDateString()}</span>}</div>
     </div>
 
-    <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}><DialogContent aria-describedby="delete-task-desc"><DialogTitle className="dialog-title">Delete this task?</DialogTitle><DialogDescription id="delete-task-desc" className="dialog-description">This will also delete {detail.data.counts.subtasks} subtasks and {detail.data.counts.timeBlocks} time blocks. {detail.data.counts.notes} attached notes will be deleted too.</DialogDescription><div className="dialog-actions"><button className="secondary-button" onClick={() => setConfirmDelete(false)}>Cancel</button><button className="danger-button" onClick={deleteTask}>Delete task</button></div></DialogContent></Dialog>
+    <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}><DialogContent aria-describedby="delete-task-desc"><DialogTitle className="dialog-title">Delete this task?</DialogTitle><DialogDescription id="delete-task-desc" className="dialog-description">{taskDeleteSummary(detail.data.counts)}</DialogDescription><div className="dialog-actions"><button className="secondary-button" onClick={() => setConfirmDelete(false)}>Cancel</button><button className="danger-button" onClick={deleteTask}>Delete task</button></div></DialogContent></Dialog>
     <Dialog open={confirmComplete} onOpenChange={setConfirmComplete}><DialogContent aria-describedby="complete-task-desc"><DialogTitle className="dialog-title">Complete this task?</DialogTitle><DialogDescription id="complete-task-desc" className="dialog-description">There are {openSubtasks} open subtasks.</DialogDescription><div className="dialog-actions"><button className="secondary-button" onClick={() => setConfirmComplete(false)}>Cancel</button><button className="secondary-button" onClick={() => void complete(false)}>Complete only this task</button><button className="primary-button" onClick={() => void complete(true)}>Complete all ({openSubtasks} subtasks)</button></div></DialogContent></Dialog>
     <Dialog open={confirmProjectMove} onOpenChange={setConfirmProjectMove}><DialogContent aria-describedby="move-project-desc"><DialogTitle className="dialog-title">Move subtasks too?</DialogTitle><DialogDescription id="move-project-desc" className="dialog-description">This task has {detail.data.counts.subtasks} subtasks. Move them with the task?</DialogDescription><div className="dialog-actions"><button className="secondary-button" onClick={() => setConfirmProjectMove(false)}>Cancel</button><button className="secondary-button" onClick={() => { update.mutate({ id: task.id, projectId: pendingProjectId, moveSubtasksWithProject: false }); setConfirmProjectMove(false); }}>Only this task</button><button className="primary-button" onClick={() => { update.mutate({ id: task.id, projectId: pendingProjectId, moveSubtasksWithProject: true }); setConfirmProjectMove(false); }}>Move all subtasks</button></div></DialogContent></Dialog>
     <Dialog open={scheduleOpen} onOpenChange={setScheduleOpen}><DialogContent aria-describedby="task-schedule-desc"><DialogTitle className="dialog-title">Schedule task</DialogTitle><DialogDescription id="task-schedule-desc" className="dialog-description">Create a time block. This does not change the task deadline.</DialogDescription><form className="calendar-create-form" onSubmit={submitSchedule}><label>Date<input type="date" value={scheduleDate} onChange={(event) => setScheduleDate(event.target.value)} required /></label><label>Start time<input type="time" value={scheduleTime} onChange={(event) => setScheduleTime(event.target.value)} required /></label><label>Duration (minutes)<input type="number" min={5} max={720} step={5} value={scheduleDuration} onChange={(event) => setScheduleDuration(Number(event.target.value))} required /></label><div className="dialog-actions"><button className="secondary-button" type="button" onClick={() => setScheduleOpen(false)}>Cancel</button><button className="primary-button" type="submit" disabled={createBlock.isPending}>{createBlock.isPending ? "Scheduling…" : "Create time block"}</button></div></form></DialogContent></Dialog>

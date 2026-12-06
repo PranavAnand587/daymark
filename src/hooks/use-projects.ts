@@ -44,3 +44,15 @@ export function useUpdateProject() {
     onError: (error) => toast.error(error.message),
   });
 }
+
+export function useDeleteProject() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => apiRequest<{ deleted: boolean }>(`/api/projects/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      // Tasks lose their project and project notes are gone, so refresh everything that lists them.
+      for (const key of ["projects", "tasks", "tasks-infinite", "notes", "time-blocks"]) client.invalidateQueries({ queryKey: [key] });
+    },
+    onError: (error) => toast.error(error.message),
+  });
+}

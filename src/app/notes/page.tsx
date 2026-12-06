@@ -4,11 +4,12 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Bold, Code2, Heading2, Italic, List, ListChecks, Link as LinkIcon, Plus } from "lucide-react";
+import { Bold, Code2, Heading2, Italic, List, ListChecks, Link as LinkIcon, Plus, Trash2 } from "lucide-react";
+import { ConfirmDialog } from "@/components/task/confirm-dialog";
 import { ErrorState } from "@/components/task/error-state";
 import { Skeleton } from "@/components/task/skeleton";
 import { EmptyState } from "@/components/task/empty-state";
-import { useCreateNote, useNotes, useUpdateNote, type Note } from "@/hooks/use-notes";
+import { useCreateNote, useDeleteNote, useNotes, useUpdateNote, type Note } from "@/hooks/use-notes";
 
 type SaveState = "saved" | "unsaved" | "saving" | "error";
 
@@ -40,13 +41,15 @@ function NotesScreen() {
           : visibleNotes.length ? <div className="note-list">{visibleNotes.map((note) => <button key={note.id} className={`note-list-item${selected?.id === note.id ? " is-selected" : ""}`} onClick={() => { setSelectedId(note.id); router.replace(`/notes?id=${note.id}`); }}><strong>{note.title}</strong><span>{note.content.replace(/[#*`\[\]]/g, "").slice(0, 100) || "No content"}</span><time>{new Date(note.updatedAt).toLocaleDateString()}</time></button>)}</div>
             : <EmptyState title="No notes yet." description="Write down reference material you want to keep." action={<button className="text-button" onClick={() => void createNote()}>Create a note</button>} />}
       </aside>
-      <section className="note-editor-panel" aria-label="Note editor">{selected ? <NoteEditor key={selected.id} note={selected} /> : <EmptyState title="Select a note" description="Choose a note or create a new one." />}</section>
+      <section className="note-editor-panel" aria-label="Note editor">{selected ? <NoteEditor key={selected.id} note={selected} onDeleted={() => { setSelectedId(null); router.replace("/notes"); }} /> : <EmptyState title="Select a note" description="Choose a note or create a new one." />}</section>
     </main>
   </>;
 }
 
-function NoteEditor({ note }: { note: Note }) {
+function NoteEditor({ note, onDeleted }: { note: Note; onDeleted: () => void }) {
   const update = useUpdateNote();
+  const remove = useDeleteNote();
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const saveRef = useRef<() => void>(() => {});
   const [title, setTitle] = useState(note.title);
@@ -100,8 +103,9 @@ function NoteEditor({ note }: { note: Note }) {
     <input className="note-title-input" value={title} onChange={(event) => { setTitle(event.target.value); setSaveState("unsaved"); }} onBlur={() => saveRef.current()} aria-label="Note title" />
     <div className="note-toolbar" role="toolbar" aria-label="Markdown formatting">
       <button onClick={() => insertMarkdown("## ", "")} aria-label="Heading"><Heading2 size={15} /></button><button onClick={() => insertMarkdown("**", "**")} aria-label="Bold"><Bold size={15} /></button><button onClick={() => insertMarkdown("_", "_")} aria-label="Italic"><Italic size={15} /></button><button onClick={() => insertMarkdown("- ", "")} aria-label="List"><List size={15} /></button><button onClick={() => insertMarkdown("- [ ] ", "")} aria-label="Checklist"><ListChecks size={15} /></button><button onClick={() => insertMarkdown("[", "](https://)")} aria-label="Link"><LinkIcon size={15} /></button><button onClick={() => insertMarkdown("`", "`")} aria-label="Code"><Code2 size={15} /></button>
-      <button className={monospace ? "is-active" : ""} onClick={() => setMonospace((value) => !value)}>Mono</button><button className={preview ? "is-active" : ""} onClick={() => setPreview((value) => !value)}>{preview ? "Edit" : "Preview"}</button><span className={`save-status save-${saveState}`} aria-live="polite">{saveState === "saving" ? "Saving…" : saveState === "error" ? "Couldn’t save" : unsaved ? "Unsaved" : "Saved"}</span>{saveState === "error" && <button className="text-button retry-save" onClick={() => saveRef.current()}>Retry</button>}
+      <button className={monospace ? "is-active" : ""} onClick={() => setMonospace((value) => !value)}>Mono</button><button className={preview ? "is-active" : ""} onClick={() => setPreview((value) => !value)}>{preview ? "Edit" : "Preview"}</button><span className={`save-status save-${saveState}`} aria-live="polite">{saveState === "saving" ? "Saving…" : saveState === "error" ? "Couldn’t save" : unsaved ? "Unsaved" : "Saved"}</span><button className="note-delete" onClick={() => setConfirmDelete(true)} aria-label="Delete note" title="Delete note"><Trash2 size={15} /></button>{saveState === "error" && <button className="text-button retry-save" onClick={() => saveRef.current()}>Retry</button>}
     </div>
+    <ConfirmDialog open={confirmDelete} onOpenChange={setConfirmDelete} title="Delete this note?" description={`“${title || "Untitled note"}” will be deleted. This can’t be undone.`} confirmLabel={remove.isPending ? "Deleting…" : "Delete note"} onConfirm={() => remove.mutate(note.id, { onSuccess: () => { setConfirmDelete(false); onDeleted(); } })} />
     {preview ? <div className="markdown-preview"><ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown></div> : <textarea ref={textarea} className={`note-content-input${monospace ? " is-monospace" : ""}`} value={content} onChange={(event) => { setContent(event.target.value); setSaveState("unsaved"); }} onBlur={() => saveRef.current()} aria-label="Note content" />}
   </div>;
 }

@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { apiRequest } from "@/lib/api-client";
+import { applyTheme, currentTheme } from "@/lib/theme";
 
 export interface Settings {
   timezone: string;
@@ -27,20 +28,18 @@ export function useUpdateSettings() {
       await client.cancelQueries({ queryKey: ["settings"] });
       const previous = client.getQueryData<{ settings: Settings }>(["settings"]);
       if (previous) client.setQueryData(["settings"], { settings: { ...previous.settings, ...patch } });
-      return { previous };
+      const previousTheme = currentTheme();
+      if (patch.theme) applyTheme(patch.theme);
+      return { previous, previousTheme };
     },
     onError: (error, _patch, context) => {
       if (context?.previous) client.setQueryData(["settings"], context.previous);
+      if (_patch.theme && context) applyTheme(context.previousTheme);
       toast.error(error.message);
     },
     onSuccess: (_data, patch) => {
       client.invalidateQueries({ queryKey: ["settings"] });
       if (patch.selectedCalendarIds) client.invalidateQueries({ queryKey: ["google-events"] });
-      if (patch.theme) {
-        localStorage.setItem("daymark-theme", patch.theme);
-        document.documentElement.classList.remove("system", "light", "dark");
-        document.documentElement.classList.add(patch.theme);
-      }
     },
   });
 }

@@ -14,5 +14,5 @@ export const metadata: Metadata = { title: APP_NAME, description: "A calm place 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#FAFAF8" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en" className="system"><head><script dangerouslySetInnerHTML={{ __html: themeBootstrap }} /></head><body className={`${geist.variable} ${geistMono.variable}`}><Providers><AppShell>{children}</AppShell></Providers></body></html>;
+  return <html lang="en" className="system" suppressHydrationWarning><head><script dangerouslySetInnerHTML={{ __html: themeBootstrap }} /></head><body className={`${geist.variable} ${geistMono.variable}`}><Providers><AppShell>{children}</AppShell></Providers></body></html>;
 }

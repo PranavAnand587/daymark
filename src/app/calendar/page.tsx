@@ -9,7 +9,7 @@ import luxonPlugin from "@fullcalendar/luxon3";
 import type { DatesSetArg, EventClickArg, EventDropArg, EventInput, EventSourceFunc } from "@fullcalendar/core";
 import { DateTime } from "luxon";
 import { ChevronLeft, ChevronRight, List, PanelRightClose, PanelRightOpen, Plus, Trash2 } from "lucide-react";
-import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -31,6 +31,8 @@ import type { NormalizedGoogleEvent } from "@/lib/google-events";
 interface Selection { start: Date; end: Date }
 interface FocusEvent { id: string; title: string; taskId?: string; kind: "time-block" | "deadline" | "google-event"; blockStatus?: "planned" | "completed" | "cancelled"; startAt?: string; endAt?: string; htmlLink?: string | null; location?: string | null; calendarName?: string; allDay?: boolean }
 
+const viewOrder = ["timeGridDay", "timeGridWeek", "dayGridMonth", "listWeek"];
+
 function subscribeUnscheduledPanel(callback: () => void) {
   window.addEventListener("storage", callback);
   window.addEventListener("daymark:unscheduled-panel", callback);
@@ -41,7 +43,9 @@ function subscribeUnscheduledPanel(callback: () => void) {
 }
 
 function getUnscheduledPanelSnapshot() {
-  return localStorage.getItem("daymark-unscheduled-panel") !== "false";
+  const saved = localStorage.getItem("daymark-unscheduled-panel");
+  // On phones the panel is a drawer over the calendar, so it starts closed.
+  return saved === null ? !window.matchMedia("(max-width: 767px)").matches : saved === "true";
 }
 
 function CalendarScreen() {
@@ -190,6 +194,18 @@ function CalendarScreen() {
           }
         }
       }
+      success(events);
+    } catch (error) {
+      failure(error instanceof Error ? error : new Error("Could not load calendar events."));
+    }
+  }, [projects.data, showDeadlines, timeZone]);
+  const eventSource = useCallback<EventSourceFunc>((info, success, failure) => {
+    void loadEvents(info, success, failure);
+  }, [loadEvents]);
+
+  // Separate source: Google can be slow or down, and the calendar must never wait on it.
+  const loadGoogleEvents = useCallback(async (info: { start: Date; end: Date }, success: (events: EventInput[]) => void) => {
+    const events: EventInput[] = [];
       try {
         const googleRange = new URLSearchParams({
           start: DateTime.fromJSDate(info.start).setZone(timeZone).toISO()!,
@@ -221,14 +237,12 @@ function CalendarScreen() {
         setGoogleError(error instanceof Error ? error.message : "Couldn't load Google events.");
         void refetchGoogleStatus();
       }
-      success(events);
-    } catch (error) {
-      failure(error instanceof Error ? error : new Error("Could not load calendar events."));
-    }
-  }, [projects.data, queryClient, refetchGoogleStatus, showDeadlines, timeZone]);
-  const eventSource = useCallback<EventSourceFunc>((info, success, failure) => {
-    void loadEvents(info, success, failure);
-  }, [loadEvents]);
+    success(events);
+  }, [queryClient, refetchGoogleStatus, timeZone]);
+  const googleSource = useCallback<EventSourceFunc>((info, success) => {
+    void loadGoogleEvents(info, success);
+  }, [loadGoogleEvents]);
+  const eventSources = useMemo(() => [eventSource, googleSource], [eventSource, googleSource]);
 
   function openCreate(start: Date, end: Date, taskId = "", taskTitle = "") {
     const startDate = DateTime.fromJSDate(start).setZone(timeZone);
@@ -304,7 +318,7 @@ function CalendarScreen() {
     </header>
     <main className="calendar-workspace">
       {googleError && <div className="google-calendar-error" role="status">{googleError}<button className="text-button" onClick={() => void signIn("google", { callbackUrl: "/calendar" })}>Reconnect Google Calendar</button></div>}
-      <div className="calendar-toolbar"><div className="calendar-view-switcher" aria-label="Calendar view">{[["timeGridDay", "Day"], ["timeGridWeek", "Week"], ["dayGridMonth", "Month"], ["listWeek", "List"]].map(([id, label]) => <button key={id} className={view === id ? "is-active" : ""} onClick={() => changeView(id)}>{label}</button>)}</div><button className="calendar-mobile-unscheduled" onClick={toggleUnscheduled}><List size={14} />Unscheduled ({unscheduledTasks.length})</button></div>
+      <div className="calendar-toolbar"><div className="calendar-view-switcher segmented" aria-label="Calendar view" style={{ "--segments": 4, "--active": Math.max(0, viewOrder.indexOf(view)) } as React.CSSProperties}>{[["timeGridDay", "Day"], ["timeGridWeek", "Week"], ["dayGridMonth", "Month"], ["listWeek", "List"]].map(([id, label]) => <button key={id} className={view === id ? "is-active" : ""} onClick={() => changeView(id)}>{label}</button>)}</div><button className="calendar-mobile-unscheduled" onClick={toggleUnscheduled}><List size={14} />Unscheduled ({unscheduledTasks.length})</button></div>
       <div className="calendar-layout" data-panel={showUnscheduled}>
         <div className="calendar-grid-wrap"><FullCalendar
           key={initialView}
@@ -325,7 +339,9 @@ function CalendarScreen() {
           eventResizableFromStart
           selectable
           selectMirror
-          events={eventSource}
+          eventSources={eventSources}
+          headerToolbar={false}
+          progressiveEventRendering
           datesSet={(info: DatesSetArg) => { setRangeTitle(info.view.title); setView(info.view.type); }}
           select={(info) => openCreate(info.start, info.end)}
           eventClick={eventClick}

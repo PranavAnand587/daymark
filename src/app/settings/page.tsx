@@ -3,7 +3,9 @@
 import * as Tabs from "@radix-ui/react-tabs";
 import { signIn } from "next-auth/react";
 import { useState } from "react";
-import { Download, RefreshCw } from "lucide-react";
+import { Download, RefreshCw, Trash2 } from "lucide-react";
+import { ConfirmDialog } from "@/components/task/confirm-dialog";
+import { useDeleteTag, useTags, type Tag } from "@/hooks/use-tags";
 import { ErrorState } from "@/components/task/error-state";
 import { Skeleton } from "@/components/task/skeleton";
 import { useGoogleCalendars, useGoogleStatus } from "@/hooks/use-google";
@@ -62,7 +64,7 @@ export default function SettingsPage() {
     <header className="page-header"><h1 className="page-title">Settings</h1></header>
     <main className="page-content settings-content">
       <Tabs.Root defaultValue="general">
-        <Tabs.List className="tabs-list" aria-label="Settings sections"><Tabs.Trigger value="general">General</Tabs.Trigger><Tabs.Trigger value="appearance">Appearance</Tabs.Trigger><Tabs.Trigger value="integrations">Integrations</Tabs.Trigger><Tabs.Trigger value="data">Data</Tabs.Trigger></Tabs.List>
+        <Tabs.List className="tabs-list" aria-label="Settings sections"><Tabs.Trigger value="general">General</Tabs.Trigger><Tabs.Trigger value="appearance">Appearance</Tabs.Trigger><Tabs.Trigger value="integrations">Integrations</Tabs.Trigger><Tabs.Trigger value="tags">Tags</Tabs.Trigger><Tabs.Trigger value="data">Data</Tabs.Trigger></Tabs.List>
         <Tabs.Content value="general" className="settings-panel">
           <label>Timezone<select value={prefs.timezone} onChange={(event) => update.mutate({ timezone: event.target.value })}>{timezones.map((timezone) => <option key={timezone}>{timezone}</option>)}</select></label>
           <label>Default task duration<input type="number" min={5} max={720} step={5} value={durationDraft ?? String(prefs.defaultDurationMinutes)} onChange={(event) => setDurationDraft(event.target.value)} onBlur={() => {
@@ -88,6 +90,7 @@ export default function SettingsPage() {
             }} /><span className="calendar-color-dot" style={{ background: calendar.color }} /><span>{calendar.summary}{calendar.primary ? " · Primary" : ""}</span></label>)}</fieldset>)}
           </section>
         </Tabs.Content>
+        <Tabs.Content value="tags" className="settings-panel"><TagManager /></Tabs.Content>
         <Tabs.Content value="data" className="settings-panel">
           <section className="settings-data-item"><div><h2>JSON backup</h2><p>Download your projects, tasks, notes, time blocks, tags, and settings.</p></div><a className="secondary-button" href="/api/export"><Download size={14} />Download JSON</a></section>
           <section className="settings-data-item"><div><h2>Tasks CSV</h2><p>Export every task, including parent IDs and deadlines.</p></div><button className="secondary-button" onClick={() => void exportCsv()} disabled={csvBusy}><Download size={14} />{csvBusy ? "Preparing…" : "Export CSV"}</button></section>
@@ -95,4 +98,21 @@ export default function SettingsPage() {
       </Tabs.Root>
     </main>
   </>;
+}
+
+function TagManager() {
+  const tags = useTags();
+  const remove = useDeleteTag();
+  const [pending, setPending] = useState<Tag | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  if (tags.isPending) return <Skeleton rows={3} />;
+  if (tags.isError) return <ErrorState message={tags.error.message} onRetry={() => void tags.refetch()} />;
+  return <section className="settings-tags">
+    <p className="muted-copy">Tags you add to tasks. Deleting a tag removes it from every task; the tasks themselves stay.</p>
+    {tags.data.tags.length ? <ul className="settings-tag-list">{tags.data.tags.map((tag) => <li key={tag.id}>
+      <span className="calendar-color-dot" style={{ background: tag.color }} /><span>{tag.name}</span>
+      <button className="icon-button danger-icon-button" aria-label={`Delete tag ${tag.name}`} title="Delete tag" onClick={() => { setPending(tag); setConfirmOpen(true); }}><Trash2 size={15} /></button>
+    </li>)}</ul> : <p className="muted-copy">No tags yet. Add one from a task’s details.</p>}
+    <ConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} title={`Delete tag “${pending?.name ?? ""}”?`} description="It will be removed from every task that uses it. The tasks are not deleted. This can’t be undone." confirmLabel={remove.isPending ? "Deleting…" : "Delete tag"} onConfirm={() => pending && remove.mutate(pending.id, { onSuccess: () => setConfirmOpen(false) })} />
+  </section>;
 }

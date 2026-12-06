@@ -1,7 +1,9 @@
 "use client";
 
 import { useInfiniteTasks } from "@/hooks/use-tasks";
+import { Search, X } from "lucide-react";
 import { TaskRow } from "@/components/task/task-row";
+import { FilterChip, priorityOptions, statusOptions } from "@/components/task/filter-chip";
 import { EmptyState } from "@/components/task/empty-state";
 import { ErrorState } from "@/components/task/error-state";
 import { Skeleton } from "@/components/task/skeleton";
@@ -37,13 +39,20 @@ function TasksScreen() {
   return <>
     <header className="page-header"><h1 className="page-title">All tasks</h1></header>
     <main className="page-content">
-      <div className="task-filters">
-        <input value={queryText} onChange={(event) => setQueryText(event.target.value)} placeholder="Filter tasks" aria-label="Filter tasks" />
-        <select value={projectId} onChange={(event) => setProjectId(event.target.value)} aria-label="Filter by project"><option value="">All projects</option>{projects.data?.projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select>
-        <select value={priority} onChange={(event) => setPriority(event.target.value)} aria-label="Filter by priority"><option value="">All priorities</option><option value="urgent">Urgent</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option><option value="none">None</option></select>
-        <select value={status} onChange={(event) => setStatus(event.target.value)} aria-label="Filter by status"><option value="">Open tasks</option><option value="inbox">Inbox</option><option value="next">Next</option><option value="in_progress">In progress</option><option value="waiting">Waiting</option><option value="done">Done</option><option value="cancelled">Cancelled</option></select>
-        <select value={groupBy} onChange={(event) => setGroupBy(event.target.value)} aria-label="Group tasks by"><option value="none">No grouping</option><option value="project">Project</option><option value="status">Status</option><option value="priority">Priority</option></select>
-        <select value={sortBy} onChange={(event) => setSortBy(event.target.value)} aria-label="Sort tasks"><option value="created">Recently added</option><option value="deadline">Deadline</option><option value="priority">Priority</option><option value="title">Title</option></select>
+      <div className="task-toolbar">
+        <label className="filter-search"><Search size={15} aria-hidden="true" /><input value={queryText} onChange={(event) => setQueryText(event.target.value)} placeholder="Search tasks" aria-label="Search tasks" />{queryText && <button className="filter-search-clear" onClick={() => setQueryText("")} aria-label="Clear search"><X size={14} /></button>}</label>
+        <div className="filter-bar">
+          <div className="filter-group" role="group" aria-label="Filters">
+            <FilterChip label="Project" value={projectId} onChange={setProjectId} options={[["", "All"], ...(projects.data?.projects.map((project): [string, string] => [project.id, project.name]) ?? [])]} />
+            <FilterChip label="Priority" value={priority} onChange={setPriority} options={priorityOptions} />
+            <FilterChip label="Status" value={status} onChange={setStatus} options={statusOptions} />
+            {(projectId || priority || status || queryText) && <button className="filter-clear" onClick={() => { setProjectId(""); setPriority(""); setStatus(""); setQueryText(""); }}>Clear</button>}
+          </div>
+          <div className="filter-group" role="group" aria-label="Display">
+            <FilterChip label="Group" value={groupBy} defaultValue="none" onChange={setGroupBy} options={[["none", "None"], ["project", "Project"], ["status", "Status"], ["priority", "Priority"]]} />
+            <FilterChip label="Sort" value={sortBy} defaultValue="created" onChange={setSortBy} options={[["created", "Recently added"], ["deadline", "Deadline"], ["priority", "Priority"], ["title", "Title"]]} />
+          </div>
+        </div>
       </div>
       {query.isPending ? <Skeleton /> : query.isError ? <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
         : sortedTasks.length ? <div className="task-groups">{[...groups].map(([group, items]) => <section key={group} className="task-group">{groupBy !== "none" && <h2>{group}</h2>}<div className="task-list">{items.map((task) => <TaskRow key={task.id} task={task} onOpen={() => openTask(task.id)} />)}</div></section>)}{query.hasNextPage && <button className="load-more" onClick={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage}>{query.isFetchingNextPage ? "Loading…" : "Load more"}</button>}</div>

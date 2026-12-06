@@ -28,7 +28,7 @@ export default function InboxPage() {
     <main className="page-content">
       <form className="quick-add" onSubmit={submit}><input ref={input} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Add to inbox" aria-label="Add task to inbox" autoComplete="off" /><button type="submit" disabled={!title.trim() || create.isPending}>Add</button></form>
       {query.isPending ? <Skeleton /> : query.isError ? <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
-        : query.data.items.length ? <div className="task-list">{query.data.items.map((task) => <div className="inbox-row" key={task.id}><TaskRow task={task} onOpen={() => openTask(task.id)} /><InboxTaskActions task={task} /></div>)}</div>
+        : query.data.items.length ? <div className="task-list">{query.data.items.map((task) => <TaskRow key={task.id} task={task} onOpen={() => openTask(task.id)} actions={<InboxTaskActions task={task} />} />)}</div>
           : <EmptyState title="Nothing waiting in your inbox." description="Capture a task here, then decide when it belongs on your schedule." />}
     </main>
   </>;
