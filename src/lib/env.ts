@@ -7,14 +7,16 @@ const envSchema = z.object({
   AUTH_GOOGLE_ID: z.string().min(1),
   AUTH_GOOGLE_SECRET: z.string().min(1),
   TOKEN_ENCRYPTION_KEY: z.string().min(1),
-  AUTH_URL: z.string().url(),
+  // Optional on Vercel: Auth.js uses the request host, and the site URL falls back to the production domain.
+  AUTH_URL: z.string().url("must be a full URL like https://example.com").optional(),
+  VERCEL_PROJECT_PRODUCTION_URL: z.string().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);
 
 if (!parsed.success) {
-  const missing = parsed.error.issues.map((issue) => issue.path.join(".")).join(", ");
-  throw new Error(`Daymark cannot start. Check required environment variables: ${missing}`);
+  const problems = parsed.error.issues.map((issue) => `${issue.path.join(".")} (${issue.message})`).join(", ");
+  throw new Error(`Daymark cannot start. Check environment variables: ${problems}`);
 }
 
 const encryptionKey = Buffer.from(parsed.data.TOKEN_ENCRYPTION_KEY, "base64");
@@ -23,3 +25,6 @@ if (encryptionKey.byteLength !== 32) {
 }
 
 export const env = parsed.data;
+
+/** The public origin, for absolute URLs in metadata. */
+export const siteUrl = env.AUTH_URL ?? (env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000");
