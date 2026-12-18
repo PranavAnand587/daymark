@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Daymark",
     short_name: "Daymark",
     description: "A calm place to plan your work.",
-    start_url: "/today",
+    start_url: "/calendar",
     display: "standalone",
     background_color: "#FAFAF8",
     theme_color: "#FAFAF8",

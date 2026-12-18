@@ -7,6 +7,7 @@ const envSchema = z.object({
   AUTH_GOOGLE_ID: z.string().min(1),
   AUTH_GOOGLE_SECRET: z.string().min(1),
   TOKEN_ENCRYPTION_KEY: z.string().min(1),
+  OWNER_EMAIL: z.string().email("must be the Google email that owns this Daymark"),
   // Optional on Vercel: Auth.js uses the request host, and the site URL falls back to the production domain.
   AUTH_URL: z.string().url("must be a full URL like https://example.com").optional(),
   VERCEL_PROJECT_PRODUCTION_URL: z.string().optional(),

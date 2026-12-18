@@ -8,7 +8,7 @@ import { requireOwner } from "@/lib/auth";
 const mockedAuth = auth as unknown as ReturnType<typeof vi.fn>;
 
 describe("requireOwner", () => {
-  beforeEach(() => vi.resetAllMocks());
+  beforeEach(() => { vi.resetAllMocks(); vi.stubEnv("OWNER_EMAIL", "owner@example.com"); });
 
   it("rejects a missing session with 401", async () => {
     mockedAuth.mockResolvedValue(null);
@@ -22,10 +22,15 @@ describe("requireOwner", () => {
     expect((await requireOwner()).response?.status).toBe(401);
   });
 
-  it("accepts any signed-in user and returns their lowercased email as the owner key", async () => {
-    mockedAuth.mockResolvedValue({ user: { email: " Someone@Example.com " }, expires: "2099-01-01" } as never);
+  it("accepts the owner and returns their lowercased email", async () => {
+    mockedAuth.mockResolvedValue({ user: { email: " Owner@Example.com " }, expires: "2099-01-01" } as never);
     const result = await requireOwner();
     expect(result.response).toBeNull();
-    expect(result.email).toBe("someone@example.com");
+    expect(result.email).toBe("owner@example.com");
+  });
+
+  it("rejects a signed-in user who is not the owner", async () => {
+    mockedAuth.mockResolvedValue({ user: { email: "someone@example.com" }, expires: "2099-01-01" } as never);
+    expect((await requireOwner()).response?.status).toBe(401);
   });
 });

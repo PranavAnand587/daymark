@@ -1,0 +1,1 @@
+ALTER TABLE "settings" ADD COLUMN "morning_email" boolean DEFAULT false NOT NULL;

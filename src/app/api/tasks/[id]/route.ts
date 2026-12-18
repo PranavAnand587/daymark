@@ -4,6 +4,8 @@ import { ZodError } from "zod";
 import { db } from "@/db";
 import { notes, taskTags, tasks, timeBlocks } from "@/db/schema";
 import { requireOwner } from "@/lib/auth";
+import { getSettingsRow } from "@/db/settings";
+import { spawnNextOccurrence } from "@/db/recurrence";
 import { ownsProject, ownsTags } from "@/db/ownership";
 import { assertCanSetParent, getDescendantIds, HierarchyError, moveTaskToParent } from "@/lib/hierarchy";
 import { readJsonBody } from "@/lib/http";
@@ -75,6 +77,8 @@ export async function PATCH(request: Request, context: RouteContext) {
       : changes.status ? null : existing.completedAt;
     const descendantIds = needsHierarchy ? getDescendantIds(id, allTasks) : [];
     const projectChanged = nextProjectId !== existing.projectId;
+    const repeats = changes.status === "done" && existing.status !== "done" && (changes.recurrence ?? existing.recurrence);
+    const timezone = repeats ? (await getSettingsRow(owner.email)).timezone : null;
 
     const updated = await db.transaction(async (tx) => {
       const [row] = await tx.update(tasks).set({
@@ -90,6 +94,7 @@ export async function PATCH(request: Request, context: RouteContext) {
       if (projectChanged && moveSubtasksWithProject && descendantIds.length) {
         await tx.update(tasks).set({ projectId: nextProjectId, updatedAt: new Date() }).where(inArray(tasks.id, descendantIds));
       }
+      if (timezone && row) await spawnNextOccurrence(tx, row, timezone);
       return row;
     });
     return NextResponse.json({ task: updated, deadlineWarning: Boolean(updated?.hardDeadline && updated.softDeadline && updated.softDeadline > updated.hardDeadline) });

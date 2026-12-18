@@ -3,5 +3,5 @@
 import { signIn } from "../../../auth";
 
 export async function loginWithGoogle() {
-  await signIn("google", { redirectTo: "/today" });
+  await signIn("google", { redirectTo: "/calendar" });
 }

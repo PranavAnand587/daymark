@@ -3,7 +3,10 @@
 import * as Tabs from "@radix-ui/react-tabs";
 import { signIn, signOut } from "next-auth/react";
 import { useState } from "react";
-import { Download, LogOut, RefreshCw, Trash2 } from "lucide-react";
+import { Download, LogOut, Mail, RefreshCw, Trash2 } from "lucide-react";
+import { useCreateProject, useDeleteProject, useProjects, useUpdateProject, type Project } from "@/hooks/use-projects";
+import { ProjectDot } from "@/components/task/project-dot";
+import { projectPalette } from "@/lib/palette";
 import { ConfirmDialog } from "@/components/task/confirm-dialog";
 import { useAccount } from "@/hooks/use-account";
 import { useDeleteTag, useTags, type Tag } from "@/hooks/use-tags";
@@ -65,7 +68,7 @@ export default function SettingsPage() {
     <header className="page-header"><h1 className="page-title">Settings</h1></header>
     <main className="page-content settings-content">
       <Tabs.Root defaultValue="general">
-        <Tabs.List className="tabs-list" aria-label="Settings sections"><Tabs.Trigger value="general">General</Tabs.Trigger><Tabs.Trigger value="appearance">Appearance</Tabs.Trigger><Tabs.Trigger value="integrations">Integrations</Tabs.Trigger><Tabs.Trigger value="tags">Tags</Tabs.Trigger><Tabs.Trigger value="data">Data</Tabs.Trigger><Tabs.Trigger value="account">Account</Tabs.Trigger></Tabs.List>
+        <Tabs.List className="tabs-list" aria-label="Settings sections"><Tabs.Trigger value="general">General</Tabs.Trigger><Tabs.Trigger value="appearance">Appearance</Tabs.Trigger><Tabs.Trigger value="projects">Projects</Tabs.Trigger><Tabs.Trigger value="integrations">Integrations</Tabs.Trigger><Tabs.Trigger value="tags">Tags</Tabs.Trigger><Tabs.Trigger value="data">Data</Tabs.Trigger><Tabs.Trigger value="account">Account</Tabs.Trigger></Tabs.List>
         <Tabs.Content value="general" className="settings-panel">
           <label>Timezone<select value={prefs.timezone} onChange={(event) => update.mutate({ timezone: event.target.value })}>{timezones.map((timezone) => <option key={timezone}>{timezone}</option>)}</select></label>
           <label>Default task duration<input type="number" min={5} max={720} step={5} value={durationDraft ?? String(prefs.defaultDurationMinutes)} onChange={(event) => setDurationDraft(event.target.value)} onBlur={() => {
@@ -76,6 +79,7 @@ export default function SettingsPage() {
           }} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} /></label>
           <label>Week starts on<select value={prefs.weekStart} onChange={(event) => update.mutate({ weekStart: Number(event.target.value) })}><option value={1}>Monday</option><option value={0}>Sunday</option><option value={6}>Saturday</option></select></label>
           <label>Time format<select value={prefs.timeFormat} onChange={(event) => update.mutate({ timeFormat: event.target.value as typeof prefs.timeFormat })}><option value="12h">12 hour</option><option value="24h">24 hour</option></select></label>
+          <MorningEmail enabled={prefs.morningEmail} available={Boolean(settings.data.morningEmailAvailable)} onChange={(morningEmail) => update.mutate({ morningEmail })} />
           <label>Default calendar view<select value={prefs.defaultCalendarView} onChange={(event) => update.mutate({ defaultCalendarView: event.target.value as typeof prefs.defaultCalendarView })}><option value="day">Day</option><option value="week">Week</option><option value="month">Month</option><option value="list">List</option></select></label>
         </Tabs.Content>
         <Tabs.Content value="appearance" className="settings-panel">
@@ -91,6 +95,7 @@ export default function SettingsPage() {
             }} /><span className="calendar-color-dot" style={{ background: calendar.color }} /><span>{calendar.summary}{calendar.primary ? " · Primary" : ""}</span></label>)}</fieldset>)}
           </section>
         </Tabs.Content>
+        <Tabs.Content value="projects" className="settings-panel"><ProjectManager /></Tabs.Content>
         <Tabs.Content value="tags" className="settings-panel"><TagManager /></Tabs.Content>
         <Tabs.Content value="data" className="settings-panel">
           <section className="settings-data-item"><div><h2>JSON backup</h2><p>Download your projects, tasks, notes, time blocks, tags, and settings.</p></div><a className="secondary-button" href="/api/export"><Download size={14} />Download JSON</a></section>
@@ -134,5 +139,58 @@ function TagManager() {
       <button className="icon-button danger-icon-button" aria-label={`Delete tag ${tag.name}`} title="Delete tag" onClick={() => { setPending(tag); setConfirmOpen(true); }}><Trash2 size={15} /></button>
     </li>)}</ul> : <p className="muted-copy">No tags yet. Add one from a task’s details.</p>}
     <ConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} title={`Delete tag “${pending?.name ?? ""}”?`} description="It will be removed from every task that uses it. The tasks are not deleted. This can’t be undone." confirmLabel={remove.isPending ? "Deleting…" : "Delete tag"} onConfirm={() => pending && remove.mutate(pending.id, { onSuccess: () => setConfirmOpen(false) })} />
+  </section>;
+}
+
+function MorningEmail({ enabled, available, onChange }: { enabled: boolean; available: boolean; onChange: (value: boolean) => void }) {
+  const [sending, setSending] = useState(false);
+  async function sendTest() {
+    setSending(true);
+    try {
+      await apiRequest("/api/digest", { method: "POST" });
+      import("sonner").then(({ toast }) => toast("Sent. Check your inbox."));
+    } catch (error) {
+      import("sonner").then(({ toast }) => toast.error(error instanceof Error ? error.message : "Could not send."));
+    } finally { setSending(false); }
+  }
+  // Without an email provider configured on the server there is nothing to switch on, so explain instead of showing a dead toggle.
+  if (!available) return <p className="muted-copy settings-note">Morning email: add <code>RESEND_API_KEY</code> on the server to get a daily summary of what’s due and scheduled.</p>;
+  return <div className="settings-email">
+    <label className="calendar-toggle"><input type="checkbox" checked={enabled} onChange={(event) => onChange(event.target.checked)} />Morning email: what’s due and scheduled today</label>
+    <button className="secondary-button" onClick={() => void sendTest()} disabled={sending}><Mail size={14} />{sending ? "Sending…" : "Send one now"}</button>
+  </div>;
+}
+
+function ProjectManager() {
+  const projects = useProjects();
+  const create = useCreateProject();
+  const update = useUpdateProject();
+  const remove = useDeleteProject();
+  const [name, setName] = useState("");
+  const [names, setNames] = useState<Record<string, string>>({});
+  const [pending, setPending] = useState<Project | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  if (projects.isPending) return <Skeleton rows={3} />;
+  if (projects.isError) return <ErrorState message={projects.error.message} onRetry={() => void projects.refetch()} />;
+  const list = [...projects.data.projects].sort((a, b) => Number(a.status === "archived") - Number(b.status === "archived"));
+  return <section className="settings-projects">
+    <form className="quick-add" onSubmit={(event) => { event.preventDefault(); if (name.trim()) create.mutate(name.trim(), { onSuccess: () => setName("") }); }}>
+      <input value={name} onChange={(event) => setName(event.target.value)} placeholder="New project" aria-label="New project name" maxLength={120} />
+      <button type="submit" disabled={!name.trim() || create.isPending}>Add project</button>
+    </form>
+    <p className="muted-copy">Projects group tasks. Filter by one in Tasks or the calendar’s task panel, or type <code>#name</code> when capturing.</p>
+    {list.length ? <ul className="settings-project-list">{list.map((project) => <li key={project.id} data-archived={project.status === "archived"}>
+      <ProjectDot color={project.color} label={project.name} />
+      <input aria-label={`Rename ${project.name}`} value={names[project.id] ?? project.name} onChange={(event) => setNames((value) => ({ ...value, [project.id]: event.target.value }))}
+        onBlur={(event) => { const next = event.target.value.trim(); if (next && next !== project.name) update.mutate({ id: project.id, name: next }); setNames((value) => { const rest = { ...value }; delete rest[project.id]; return rest; }); }}
+        onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} />
+      <span className="muted-copy">{project.progress.open} open</span>
+      <select aria-label={`Colour for ${project.name}`} value={project.color} onChange={(event) => update.mutate({ id: project.id, color: event.target.value })}>{projectPalette.map((color) => <option key={color.name} value={color.light}>{color.name}</option>)}</select>
+      <button className="text-button" onClick={() => update.mutate({ id: project.id, status: project.status === "archived" ? "active" : "archived" })}>{project.status === "archived" ? "Restore" : "Archive"}</button>
+      <button className="icon-button danger-icon-button" aria-label={`Delete project ${project.name}`} title="Delete project" onClick={() => { setPending(project); setConfirmOpen(true); }}><Trash2 size={15} /></button>
+    </li>)}</ul> : <p className="muted-copy">No projects yet.</p>}
+    <ConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} title={`Delete “${pending?.name ?? ""}”?`}
+      description={`${pending?.progress.total ? `Its ${pending.progress.total} task${pending.progress.total === 1 ? "" : "s"} will be kept and moved out of the project. ` : ""}Notes attached to the project itself are deleted. This can’t be undone.`}
+      confirmLabel={remove.isPending ? "Deleting…" : "Delete project"} onConfirm={() => pending && remove.mutate(pending.id, { onSuccess: () => setConfirmOpen(false) })} />
   </section>;
 }

@@ -8,17 +8,17 @@
 4. Put both values in `.env.local` for local development and in the deployment provider's server environment for production.
 5. Run `npm run db:migrate`. It is safe to run again after new migrations are added.
 
-Sign-up is open: any Google account with a verified email can sign in. Every row carries `owner_email`, and every API query filters by the signed-in user's email, so each person's data is private.
+Daymark has one owner. Set `OWNER_EMAIL` to your Google address; any other account is refused at sign-in, in middleware and in every API route.
 
 ## Google OAuth and Calendar
 
 1. In Google Cloud Console, create or select a project and enable the Google Calendar API.
-2. Configure the OAuth consent screen. While it is in **Testing** mode only listed test users (max 100) can sign in; **publish** it so anyone can. Because the app asks for the sensitive `calendar.readonly` scope, users see an "unverified app" warning until Google verifies the app.
+2. Configure the OAuth consent screen. Leaving it in **Testing** mode with yourself as a test user is enough for a single owner.
 3. Create an OAuth client of type **Web application**.
 4. Add `http://localhost:3000` as an authorized JavaScript origin for local work.
 5. Add `http://localhost:3000/api/auth/callback/google` as a local authorized redirect URI. For production, add `https://YOUR_APP_HOST/api/auth/callback/google`.
 6. Copy the client ID and secret into `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET`.
-7. The app requests `openid email profile https://www.googleapis.com/auth/calendar.readonly`, offline access, and consent. Sign in with any Google account.
+7. The app requests `openid email profile https://www.googleapis.com/auth/calendar.readonly`, offline access, and consent. Sign in with the `OWNER_EMAIL` account.
 8. Confirm Google events appear in Calendar and the Integrations settings show the connected account. If the refresh token is revoked, use **Reconnect Google**.
 
 The live OAuth flow, calendar selection, refresh-token rotation, and Google event display need manual verification with the configured account.
@@ -26,6 +26,12 @@ The live OAuth flow, calendar selection, refresh-token rotation, and Google even
 ## Secrets
 
 Generate `AUTH_SECRET` and `TOKEN_ENCRYPTION_KEY` with a secure random source. `TOKEN_ENCRYPTION_KEY` must decode from base64 to exactly 32 bytes. Keep all values server-side; only variables prefixed with `NEXT_PUBLIC_` would be browser-visible, and Daymark does not require any.
+
+## Morning email (optional)
+
+1. Create a Resend account and an API key; set `RESEND_API_KEY`. Without a verified domain Resend only delivers to your own address, which is all Daymark needs; `DIGEST_FROM` defaults to `Daymark <onboarding@resend.dev>`.
+2. Set `CRON_SECRET` to a random string. Vercel sends it to `/api/digest` on the daily schedule in `vercel.json` (01:30 UTC = 07:00 IST).
+3. Turn on **Morning email** in Settings → General and press **Send one now** to test.
 
 ## Vercel
 

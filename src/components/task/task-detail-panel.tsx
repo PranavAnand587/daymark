@@ -2,8 +2,7 @@
 
 import { type FormEvent, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, ChevronRight, Plus, Trash2, X } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { Check, ChevronDown, ChevronRight, Plus, Trash2, X, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { ErrorState } from "@/components/task/error-state";
@@ -11,7 +10,10 @@ import { Skeleton } from "@/components/task/skeleton";
 import { invalidateTaskLists, useCreateTask, useDeleteTask, useTask, useTaskTree, useUpdateTask } from "@/hooks/use-tasks";
 import { countOpenBelow, taskDeleteSummary, TaskRow } from "@/components/task/task-row";
 import { useProjects } from "@/hooks/use-projects";
-import { useCreateNote, useNotes } from "@/hooks/use-notes";
+import { useCreateNote, useDeleteNote, useNotes, useUpdateNote, type Note } from "@/hooks/use-notes";
+import { ConfirmDialog } from "@/components/task/confirm-dialog";
+import { useFindSlot } from "@/hooks/use-schedule";
+import { recurrenceLabels, recurrenceRules, type Recurrence } from "@/lib/recurrence";
 import { useCreateTag, useTags } from "@/hooks/use-tags";
 import { apiRequest } from "@/lib/api-client";
 import { useUIStore } from "@/stores/ui-store";
@@ -26,12 +28,12 @@ export function TaskDetailPanel({ taskId, closing = false }: { taskId: string; c
   const panelEnter = useUIStore((state) => state.panelEnter);
   const panelMotion = { "data-state": closing ? "closed" : "open", "data-enter": panelEnter, onAnimationEnd: (event: React.AnimationEvent) => { if (closing && event.target === event.currentTarget) finishClose(); } };
   const queryClient = useQueryClient();
-  const router = useRouter();
+  const bookSlot = useFindSlot();
   const detail = useTask(taskId);
   const tree = useTaskTree(taskId);
   const projects = useProjects();
   const allTasks = useQuery({ queryKey: ["tasks", "parent-picker"], queryFn: () => apiRequest<{ items: { id: string; title: string; parentId: string | null }[] }>("/api/tasks?view=all&limit=100") });
-  const now = DateTime.utc();
+  const now = DateTime.utc().startOf("day");
   const taskBlocks = useTimeBlocks(now.minus({ years: 5 }).toISO()!, now.plus({ years: 5 }).toISO()!, taskId);
   const createBlock = useCreateTimeBlock();
   const deleteBlock = useDeleteTimeBlock();
@@ -95,7 +97,7 @@ export function TaskDetailPanel({ taskId, closing = false }: { taskId: string; c
   }
 
   function addNote() {
-    createNote.mutate({ title: "Untitled note", content: "", taskId: task.id }, { onSuccess: ({ note }) => router.push(`/notes?id=${note.id}`) });
+    createNote.mutate({ title: "Untitled note", content: "", taskId: task.id });
   }
 
   function openSchedule() {
@@ -144,6 +146,7 @@ export function TaskDetailPanel({ taskId, closing = false }: { taskId: string; c
         <label>Hard deadline<input type="date" value={task.hardDeadline ?? ""} onChange={(event) => update.mutate({ id: task.id, hardDeadline: event.target.value || null })} /></label>
         <label>Soft deadline<input type="date" value={task.softDeadline ?? ""} onChange={(event) => update.mutate({ id: task.id, softDeadline: event.target.value || null })} /></label>
         {task.hardDeadline && task.softDeadline && task.softDeadline > task.hardDeadline && <p className="field-warning">Soft deadline is after the hard deadline.</p>}
+        <label>Repeat<select value={task.recurrence ?? ""} onChange={(event) => update.mutate({ id: task.id, recurrence: (event.target.value || null) as Recurrence | null })}><option value="">Doesn’t repeat</option>{recurrenceRules.map((rule) => <option key={rule} value={rule}>{recurrenceLabels[rule]}</option>)}</select></label>
         <label>Estimate (minutes)<input type="number" min={1} step={5} value={estimateDraft ?? String(task.estimatedMinutes ?? "")} onChange={(event) => setEstimateDraft(event.target.value)} onBlur={() => {
           if (estimateDraft === null) return;
           const value = estimateDraft.trim() ? Number(estimateDraft) : null;
@@ -167,9 +170,9 @@ export function TaskDetailPanel({ taskId, closing = false }: { taskId: string; c
         <form className="subtask-add" onSubmit={addTag}><Plus size={14} /><input value={newTag} onChange={(event) => setNewTag(event.target.value)} placeholder="Add or create a tag" aria-label="Add a tag" /><button type="submit" disabled={!newTag.trim() || createTag.isPending || update.isPending}>Add</button></form>
       </section>
       <section className="detail-section"><div className="section-heading-row"><h2>Notes</h2><button className="text-button" onClick={addNote} disabled={createNote.isPending}><Plus size={14} />Add note</button></div>
-        {notes.isPending ? <Skeleton rows={2} /> : notes.isError ? <ErrorState message={notes.error.message} onRetry={() => void notes.refetch()} /> : notes.data.notes.length ? notes.data.notes.map((note) => <button className="task-note-link" key={note.id} onClick={() => router.push(`/notes?id=${note.id}`)}>{note.title}</button>) : <p className="muted-copy">No notes attached.</p>}
+        {notes.isPending ? <Skeleton rows={2} /> : notes.isError ? <ErrorState message={notes.error.message} onRetry={() => void notes.refetch()} /> : notes.data.notes.length ? notes.data.notes.map((note) => <TaskNote key={note.id} note={note} />) : <p className="muted-copy">No notes yet.</p>}
       </section>
-      <section className="detail-section"><div className="section-heading-row"><h2>Time blocks</h2><button className="text-button" onClick={openSchedule}><Plus size={14} />Schedule…</button></div>
+      <section className="detail-section"><div className="section-heading-row"><h2>Time blocks</h2><span className="section-actions"><button className="text-button" onClick={() => bookSlot.mutate(task)} disabled={bookSlot.isPending} title="Book the next free gap around your calendar"><Zap size={14} />{bookSlot.isPending ? "Finding…" : "Find a slot"}</button><button className="text-button" onClick={openSchedule}><Plus size={14} />Pick a time…</button></span></div>
         {taskBlocks.isPending ? <Skeleton rows={2} /> : taskBlocks.isError ? <ErrorState message={taskBlocks.error.message} onRetry={() => void taskBlocks.refetch()} /> : visibleBlocks.length ? <div className="task-time-blocks">{visibleBlocks.map((block) => {
           const start = DateTime.fromISO(block.startAt).setZone(timezone);
           const end = DateTime.fromISO(block.endAt).setZone(timezone);
@@ -185,4 +188,21 @@ export function TaskDetailPanel({ taskId, closing = false }: { taskId: string; c
     <Dialog open={confirmProjectMove} onOpenChange={setConfirmProjectMove}><DialogContent aria-describedby="move-project-desc"><DialogTitle className="dialog-title">Move subtasks too?</DialogTitle><DialogDescription id="move-project-desc" className="dialog-description">This task has {detail.data.counts.subtasks} subtasks. Move them with the task?</DialogDescription><div className="dialog-actions"><button className="secondary-button" onClick={() => setConfirmProjectMove(false)}>Cancel</button><button className="secondary-button" onClick={() => { update.mutate({ id: task.id, projectId: pendingProjectId, moveSubtasksWithProject: false }); setConfirmProjectMove(false); }}>Only this task</button><button className="primary-button" onClick={() => { update.mutate({ id: task.id, projectId: pendingProjectId, moveSubtasksWithProject: true }); setConfirmProjectMove(false); }}>Move all subtasks</button></div></DialogContent></Dialog>
     <Dialog open={scheduleOpen} onOpenChange={setScheduleOpen}><DialogContent aria-describedby="task-schedule-desc"><DialogTitle className="dialog-title">Schedule task</DialogTitle><DialogDescription id="task-schedule-desc" className="dialog-description">Create a time block. This does not change the task deadline.</DialogDescription><form className="calendar-create-form" onSubmit={submitSchedule}><label>Date<input type="date" value={scheduleDate} onChange={(event) => setScheduleDate(event.target.value)} required /></label><label>Start time<input type="time" value={scheduleTime} onChange={(event) => setScheduleTime(event.target.value)} required /></label><label>Duration (minutes)<input type="number" min={5} max={720} step={5} value={scheduleDuration} onChange={(event) => setScheduleDuration(Number(event.target.value))} required /></label><div className="dialog-actions"><button className="secondary-button" type="button" onClick={() => setScheduleOpen(false)}>Cancel</button><button className="primary-button" type="submit" disabled={createBlock.isPending}>{createBlock.isPending ? "Scheduling…" : "Create time block"}</button></div></form></DialogContent></Dialog>
   </aside>;
+}
+
+/** A note on a task, edited in place. Saves when you leave a field. */
+function TaskNote({ note }: { note: Note }) {
+  const update = useUpdateNote();
+  const remove = useDeleteNote();
+  const [title, setTitle] = useState<string | null>(null);
+  const [content, setContent] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  return <div className="task-note">
+    <div className="task-note-head">
+      <input aria-label="Note title" value={title ?? note.title} onChange={(event) => setTitle(event.target.value)} onBlur={() => { if (title !== null && title.trim() && title.trim() !== note.title) update.mutate({ id: note.id, title: title.trim() }); setTitle(null); }} onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()} />
+      <button className="icon-button danger-icon-button" aria-label={`Delete note ${note.title}`} title="Delete note" onClick={() => setConfirm(true)}><Trash2 size={13} /></button>
+    </div>
+    <textarea aria-label={`${note.title} content`} placeholder="Write something" value={content ?? note.content} onChange={(event) => setContent(event.target.value)} onBlur={() => { if (content !== null && content !== note.content) update.mutate({ id: note.id, content }); setContent(null); }} />
+    <ConfirmDialog open={confirm} onOpenChange={setConfirm} title={`Delete “${note.title}”?`} description="This can’t be undone." confirmLabel="Delete note" onConfirm={() => remove.mutate(note.id, { onSuccess: () => setConfirm(false) })} />
+  </div>;
 }

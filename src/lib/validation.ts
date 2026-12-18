@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { DateTime } from "luxon";
 import { projectPalette } from "@/lib/palette";
+import { recurrenceRules } from "@/lib/recurrence";
 
 const uuid = z.string().uuid();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -18,6 +19,7 @@ export const taskCreateSchema = z.object({
   hardDeadline: isoDate.optional(),
   softDeadline: isoDate.optional(),
   estimatedMinutes: z.number().int().positive().max(100_000).nullable().optional(),
+  recurrence: z.enum(recurrenceRules).nullable().optional(),
   idempotencyKey: uuid,
   tagIds: z.array(uuid).max(100).optional(),
 });
@@ -99,6 +101,7 @@ export const settingsPatchSchema = z.object({
   timeFormat: z.enum(["12h", "24h"]),
   selectedCalendarIds: z.array(z.string().min(1).max(255)).max(100),
   sidebarCollapsed: z.boolean(),
+  morningEmail: z.boolean(),
 }).partial().refine((value) => Object.keys(value).length > 0, "At least one field is required.");
 
 export const taskListQuerySchema = z.object({

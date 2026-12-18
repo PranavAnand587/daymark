@@ -14,10 +14,11 @@ export interface Settings {
   timeFormat: "12h" | "24h";
   selectedCalendarIds: string[];
   sidebarCollapsed: boolean;
+  morningEmail: boolean;
 }
 
 export function useSettings() {
-  return useQuery({ queryKey: ["settings"], queryFn: () => apiRequest<{ settings: Settings }>("/api/settings") });
+  return useQuery({ queryKey: ["settings"], queryFn: () => apiRequest<{ settings: Settings; morningEmailAvailable?: boolean }>("/api/settings") });
 }
 
 export function useUpdateSettings() {
@@ -27,7 +28,7 @@ export function useUpdateSettings() {
     onMutate: async (patch) => {
       await client.cancelQueries({ queryKey: ["settings"] });
       const previous = client.getQueryData<{ settings: Settings }>(["settings"]);
-      if (previous) client.setQueryData(["settings"], { settings: { ...previous.settings, ...patch } });
+      if (previous) client.setQueryData(["settings"], { ...previous, settings: { ...previous.settings, ...patch } });
       const previousTheme = currentTheme();
       if (patch.theme) applyTheme(patch.theme);
       return { previous, previousTheme };

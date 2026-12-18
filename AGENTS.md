@@ -1,6 +1,6 @@
 # AGENTS.md — Daymark   (place at repo root)
 
-Daymark is a personal planner that **anyone with a Google account can sign up for; each person's data is fully private**: projects, nested tasks, notes, hard/soft deadlines, calendar time-blocking, and each person's own Google Calendar events shown read-only. Not a team/collaboration product: nothing is shared between users.
+Daymark is a **single-owner** personal planner: only the Google account in `OWNER_EMAIL` can sign in. It is calendar-first: the calendar is home, with a task panel beside it; one Tasks list covers inbox/today/upcoming; notes live inside tasks. It shows the owner's Google Calendar events read-only. See `docs/SPEC.md` §0 (Revision 2), which overrides older sections.
 
 ## Read first, in this order
 1. `docs/SPEC.md` — what to build. Source of truth. Do not re-ask decisions it already makes.
@@ -16,7 +16,7 @@ Daymark is a personal planner that **anyone with a Google account can sign up fo
 - Use current stable, mutually compatible versions. If a package's API differs from what you remember, read its installed types/README rather than guessing.
 
 ## Hard rules
-- **No** Supabase Auth, `supabase-js`, or RLS. Every data table has an `owner_email` column (the signed-in Google email, lowercased); `settings` and `google_connection` are keyed by it. Every `/api` route handler calls `requireOwner()` first (no session email → 401) and **every query filters by `owner.email`**; ids a request references (projectId, parentId, taskId, tagIds) must be checked with `src/db/ownership.ts`. Sign-up is open: any Google account with a verified email can sign in; there is no allow-list.
+- **No** Supabase Auth, `supabase-js`, or RLS. Every data table has an `owner_email` column (the signed-in Google email, lowercased); `settings` and `google_connection` are keyed by it. Every `/api` route handler calls `requireOwner()` first (no session email → 401) and **every query filters by `owner.email`**; ids a request references (projectId, parentId, taskId, tagIds) must be checked with `src/db/ownership.ts`. Sign-in is locked to `OWNER_EMAIL` (`src/lib/owner.ts`): the `signIn` callback, middleware and `requireOwner()` all refuse any other email. The `owner_email` columns stay so the data model doesn't change.
 - Secrets never reach the browser. Only `NEXT_PUBLIC_*` vars are client-visible, and there should be almost none.
 - Google refresh tokens are stored **encrypted** (AES-256-GCM, key from `TOKEN_ENCRYPTION_KEY`). Never log tokens.
 - All timestamps stored UTC (`timestamptz`); deadlines stored as `date`. Display in the timezone from settings (default `Asia/Kolkata`).
@@ -24,7 +24,7 @@ Daymark is a personal planner that **anyone with a Google account can sign up fo
 - Never silently cascade destructive actions: confirm dialogs must state counts (subtasks, time blocks).
 - No mock data in the app. A dev-only `db:seed` script is allowed.
 - No placeholder buttons or dead links. If a control isn't implemented, don't render it.
-- **Out of scope for V1** (do not build, do not stub): Android widget, AI features, reminders/notifications/push, recurring tasks, task dependencies, attachments, writing events to Google Calendar, two-way Google sync, offline capture queue, gamification, charts/analytics.
+- **Out of scope for V1** (do not build, do not stub): Android widget, AI features, reminders/push notifications, task dependencies, attachments, writing events to Google Calendar, two-way Google sync, offline capture queue, gamification, charts/analytics. (Recurring tasks and the opt-in morning email are in scope since Revision 2.)
 - Do not claim anything works unless you ran it. Do not fabricate test results. If something needs credentials you don't have, implement it fully, then say exactly what remains to verify.
 
 ## Conventions

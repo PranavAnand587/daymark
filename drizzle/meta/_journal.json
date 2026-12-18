@@ -22,6 +22,20 @@
       "when": 1796552315933,
       "tag": "0002_owner_required",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797588500153,
+      "tag": "0003_task_recurrence",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797588509118,
+      "tag": "0004_morning_email",
+      "breakpoints": true
     }
   ]
 }

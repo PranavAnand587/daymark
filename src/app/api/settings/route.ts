@@ -13,7 +13,7 @@ export async function GET() {
   const owner = await requireOwner();
   if (owner.response) return owner.response;
   try {
-    return NextResponse.json({ settings: await getSettingsRow(owner.email) });
+    return NextResponse.json({ settings: await getSettingsRow(owner.email), morningEmailAvailable: Boolean(process.env.RESEND_API_KEY) });
   } catch {
     return NextResponse.json({ error: "Could not load settings." }, { status: 500 });
   }

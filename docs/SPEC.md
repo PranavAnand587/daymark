@@ -1,5 +1,17 @@
 # SPEC.md — Daymark V1   (place at docs/SPEC.md)
 
+## 0. Revision 2 (overrides the sections below where they disagree)
+- **One owner.** Only `OWNER_EMAIL` can sign in (`signIn` callback, middleware, `requireOwner()`). No landing page: `/` redirects to `/calendar`; `/login` is a single sign-in panel.
+- **Calendar is home** (`/calendar`, PWA `start_url`). Week view on desktop, Day on phones. Right-hand task panel (phone: drawer) with a smart capture field and three filters: *To plan* (open tasks with no upcoming planned block, inbox included), *Due soon* (deadline within 7 days), *Overdue*; plus search and a project select. Each row: checkbox, title, deadline, estimate, and "Find me a slot" (books the next free gap 09:00–21:00 around Daymark blocks and Google events, with Undo). Rows drag onto the calendar.
+- **Less clicking.** Click/drag an empty slot → inline field → Enter creates a task + block (single click = default duration; month view = soft deadline that day). Every block has a checkbox; ticking a task's last planned block completes the task (Undo toast). Clicking a task-linked block or deadline opens the task panel; blocks without a task and Google events keep the small popover.
+- **Unfinished banner.** Planned blocks that ended before today (last 7 days): *Move to today* (next free slots today), *They're done*, *Clear* (cancel).
+- **Screens:** Calendar, Tasks, Settings only. `/tasks` has view chips All / Inbox / Today / Upcoming / Done, filters (project via `?projectId=`, priority, tag via `?tagId=`, search), group and sort. Inbox, Today, Upcoming, Notes, Projects pages are removed. Projects are managed in Settings → Projects (create, rename, colour, archive, delete with counts). Notes are edited inline in the task panel. Search: project → `/tasks?projectId=`, note → its task.
+- **Smart capture** (`src/lib/capture.ts`, used by Q, the calendar panel and Tasks): `Dentist fri 3pm`, `Gym 6-7:30am`, `Pay rent fri !high #Flat`, `Report by 20 dec` (hard), `~45m`, `every monday`. A time puts it on the calendar; a date alone is a soft deadline (`by`/`due` → hard). Chips preview what was understood and can be dismissed.
+- **Recurring tasks:** `tasks.recurrence` ∈ daily, weekdays, weekly, monthly, yearly. Completing (either `/complete` or PATCH status done) clears it on the finished task and creates the next copy with deadlines shifted, tags copied and a block at the same local time if the task had one.
+- **Morning email** (opt-in, Settings → General): Resend via `RESEND_API_KEY` (`DIGEST_FROM` optional). Vercel Cron calls `GET /api/digest` at 01:30 UTC (07:00 IST) with `Bearer CRON_SECRET`; `POST /api/digest` sends one now. Contents: today's blocks + Google events, overdue, due today, hard deadlines tomorrow.
+- **Shortcuts:** `C` Calendar, `L` Tasks, `Q` capture, `Ctrl/⌘K` search; on the calendar `T`, `←/→`, `1–4`.
+- **Env additions:** `OWNER_EMAIL` (required); `RESEND_API_KEY`, `DIGEST_FROM`, `CRON_SECRET` (optional).
+
 ## 1. Goal
 One person dumps everything from their head into an Inbox, organises it into projects with nested tasks and notes, gives tasks hard and soft deadlines, and time-blocks work on a calendar that also shows their real Google Calendar events. Works on desktop and as an installable PWA on a phone.
 

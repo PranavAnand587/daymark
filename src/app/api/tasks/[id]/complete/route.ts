@@ -6,6 +6,8 @@ import { requireOwner } from "@/lib/auth";
 import { getDescendantIds } from "@/lib/hierarchy";
 import { readJsonBody } from "@/lib/http";
 import { taskCompleteSchema, uuidSchema } from "@/lib/validation";
+import { getSettingsRow } from "@/db/settings";
+import { spawnNextOccurrence } from "@/db/recurrence";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -26,12 +28,14 @@ export async function POST(request: Request, context: RouteContext) {
     ? await db.select({ id: tasks.id }).from(tasks).where(and(inArray(tasks.id, descendants), inArray(tasks.status, ["inbox", "next", "in_progress", "waiting"])))
     : [];
   const now = new Date();
-  await db.transaction(async (tx) => {
+  const timezone = task.recurrence && task.status !== "done" ? (await getSettingsRow(owner.email)).timezone : null;
+  const next = await db.transaction(async (tx) => {
     await tx.update(tasks).set({ status: "done", completedAt: now, updatedAt: now }).where(and(eq(tasks.id, id), eq(tasks.ownerEmail, owner.email)));
     if (parsed.data.completeSubtasks && openRows.length) {
       await tx.update(tasks).set({ status: "done", completedAt: now, updatedAt: now })
         .where(inArray(tasks.id, openRows.map((row) => row.id)));
     }
+    return timezone ? spawnNextOccurrence(tx, task, timezone) : null;
   });
-  return NextResponse.json({ completed: true, openSubtaskCount: openRows.length, completedSubtasks: parsed.data.completeSubtasks ? openRows.length : 0 });
+  return NextResponse.json({ completed: true, nextTaskId: next?.id ?? null, openSubtaskCount: openRows.length, completedSubtasks: parsed.data.completeSubtasks ? openRows.length : 0 });
 }

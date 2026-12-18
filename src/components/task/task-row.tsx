@@ -1,7 +1,7 @@
 "use client";
 
 import { type FormEvent, type ReactNode, useState } from "react";
-import { ChevronRight, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, Plus, Repeat, Trash2 } from "lucide-react";
 import { useCompleteTask, useCreateTask, useDeleteTask, useTask, useTaskTree, useUpdateTask, type Task } from "@/hooks/use-tasks";
 import { useUIStore } from "@/stores/ui-store";
 import { ConfirmDialog } from "@/components/task/confirm-dialog";
@@ -81,6 +81,7 @@ export function TaskRow({ task, onOpen, selected = false, actions, nested = fals
       <button className={`tree-toggle row-expander${hasChildren ? " has-children" : ""}`} aria-expanded={expanded} aria-label={`${expanded ? "Hide" : "Show"} subtasks of ${task.title}`} title={expanded ? "Hide subtasks" : hasChildren ? "Show subtasks" : "Add subtasks"} onClick={() => setExpanded((value) => !value)}><ChevronRight size={14} /></button>
       <TaskCheckbox checked={done} onChange={toggle} label={`${done ? "Uncomplete" : "Complete"} ${task.title}`} />
       <button className={`task-title${done ? " task-title-done" : ""}`} onClick={onOpen ?? (() => openTask(task.id))} title={task.title}>{task.title}</button>
+      {task.recurrence && !done && <Repeat size={12} className="task-repeat" aria-label="Repeats" />}
       {deadline && <DeadlineLabel date={deadline.date} kind={deadline.kind} completed={done} />}
       <PriorityIcon priority={task.priority} />
       {actions}

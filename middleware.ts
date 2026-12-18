@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import NextAuth from "next-auth";
 import authConfig from "./auth.config";
+import { isOwnerEmail } from "./src/lib/owner";
 
 const { auth } = NextAuth(authConfig);
 
 export default auth((request) => {
-  // "/" is the public landing page; everything else in the app needs a session.
-  if (!request.auth && request.nextUrl.pathname !== "/") return NextResponse.redirect(new URL("/login", request.url));
+  // Every page needs the owner's session; anyone else goes to the sign-in screen.
+  if (!isOwnerEmail(request.auth?.user?.email)) return NextResponse.redirect(new URL("/login", request.url));
 });
 
 export const config = {

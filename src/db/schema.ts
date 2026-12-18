@@ -56,12 +56,15 @@ export const tasks = pgTable("tasks", {
   hardDeadline: date("hard_deadline", { mode: "string" }),
   softDeadline: date("soft_deadline", { mode: "string" }),
   estimatedMinutes: integer("estimated_minutes"),
+  /** Repeat rule; completing the task creates the next occurrence. See src/lib/recurrence.ts. */
+  recurrence: text("recurrence"),
   completedAt: timestamp("completed_at", { withTimezone: true, mode: "date" }),
   sortOrder: doublePrecision("sort_order").notNull().default(0),
   idempotencyKey: uuid("idempotency_key").unique(),
   ...timestamps,
 }, (table) => [
   check("tasks_estimated_minutes_positive", sql`${table.estimatedMinutes} is null or ${table.estimatedMinutes} > 0`),
+  check("tasks_recurrence_rule", sql`${table.recurrence} is null or ${table.recurrence} in ('daily', 'weekdays', 'weekly', 'monthly', 'yearly')`),
   index("tasks_owner_email_idx").on(table.ownerEmail),
   index("tasks_parent_id_idx").on(table.parentId),
   index("tasks_project_id_idx").on(table.projectId),
@@ -122,6 +125,8 @@ export const settings = pgTable("settings", {
   timeFormat: timeFormatEnum("time_format").notNull().default("12h"),
   selectedCalendarIds: text("selected_calendar_ids").array().notNull().default(sql`'{}'::text[]`),
   sidebarCollapsed: boolean("sidebar_collapsed").notNull().default(false),
+  /** Send the morning summary email (needs RESEND_API_KEY on the server). */
+  morningEmail: boolean("morning_email").notNull().default(false),
   ...timestamps,
 });
 

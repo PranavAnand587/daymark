@@ -101,6 +101,7 @@ export async function POST(request: Request) {
       hardDeadline: input.hardDeadline ?? null,
       softDeadline: input.softDeadline ?? null,
       estimatedMinutes: input.estimatedMinutes ?? null,
+      recurrence: input.recurrence ?? null,
       idempotencyKey: input.idempotencyKey,
     }).onConflictDoNothing({ target: tasks.idempotencyKey }).returning();
 

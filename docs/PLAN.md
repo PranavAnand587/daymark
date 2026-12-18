@@ -11,7 +11,7 @@ Rules: work top to bottom. Tick `[x]` only after the item's check actually ran. 
 - [x] `src/lib/env.ts` (fail-fast validation), `src/lib/config.ts` (app name), `.env.example` exactly as spec §2.
 - [x] Design pass #1 with the design skills, then implement tokens in `globals.css`, Geist fonts, theme switching (system/light/dark, no flash).
 - [x] Drizzle schema for all tables in §4 + generated migration in `/drizzle`. Check: `db:generate` succeeds; `db:migrate` applied successfully.
-- [x] Auth.js Google provider with scopes, open sign-up (verified email), refresh-token encryption into `google_connection`; `requireOwner()`; middleware; `/login`.
+- [x] Auth.js Google provider with scopes, owner-only sign-in (`OWNER_EMAIL`, verified email), refresh-token encryption into `google_connection`; `requireOwner()`; middleware; `/login`.
 - [x] App shell: sidebar (collapsible, mini calendar, smart views, projects list), header, detail-panel host, mobile bottom nav + FAB, dialog/popover primitives.
 - [x] Check: typecheck, lint, test (crypto + requireOwner tests), `npm run build`.
 
@@ -64,4 +64,12 @@ Rules: work top to bottom. Tick `[x]` only after the item's check actually ran. 
 - Needs manual check: 1 (Google login with real OAuth), 2–5 (interactive persistence, hierarchy, notes, and deadline behavior), 6 (Q capture timing/keyboard behavior), 7 (calendar drag/move/resize persistence), 8 (live Google events; source audit found no write calls), 9–10 (Today/Upcoming grouping and search results), 11 (390px layout and Schedule popover), 12 (install/offline behavior in a browser), 14 (downloaded JSON contents).
 - Passed in this environment: 13 (typecheck, lint, test, build); production smoke returned 200 for the manifest, generated precache list, service worker, and offline page.
 
-## Deferred (do not start): write events to Google · two-way Google sync · offline capture queue · reminders · recurring tasks · dependencies · Android widget
+## Revision 2: single owner, calendar-first (SPEC §0)
+- [x] Lock sign-in to `OWNER_EMAIL`; remove landing page; `/` → `/calendar`.
+- [x] Calendar home: task panel (To plan / Due soon / Overdue), drag to schedule, find-a-slot, click-to-create inline, block checkboxes, task-linked blocks open the task panel, unfinished banner.
+- [x] One Tasks list (All / Inbox / Today / Upcoming / Done); removed Inbox, Today, Upcoming, Notes, Projects pages; Settings → Projects; inline notes in the task panel.
+- [x] Smart capture parser + tests; recurring tasks (migration 0003) + tests; morning email (migration 0004) + tests.
+- [x] Verified: typecheck, lint, 46 tests, build; browser run on a production build with throwaway rows (35/35 checks).
+- [ ] Needs manual check: real email delivery (needs `RESEND_API_KEY`), Vercel Cron firing, Google sign-in refusing a non-owner account.
+
+## Deferred (do not start): write events to Google · two-way Google sync · offline capture queue · reminders · dependencies · Android widget

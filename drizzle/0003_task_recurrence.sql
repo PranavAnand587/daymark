@@ -1,0 +1,2 @@
+ALTER TABLE "tasks" ADD COLUMN "recurrence" text;--> statement-breakpoint
+ALTER TABLE "tasks" ADD CONSTRAINT "tasks_recurrence_rule" CHECK ("tasks"."recurrence" is null or "tasks"."recurrence" in ('daily', 'weekdays', 'weekly', 'monthly', 'yearly'));

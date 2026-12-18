@@ -1,5 +1,6 @@
 import type { NextAuthConfig } from "next-auth";
 import Google from "next-auth/providers/google";
+import { isOwnerEmail } from "./src/lib/owner";
 
 const authConfig = {
   secret: process.env.AUTH_SECRET,
@@ -21,8 +22,8 @@ const authConfig = {
   pages: { signIn: "/login", error: "/login" },
   callbacks: {
     async signIn({ profile }) {
-      // Anyone with a verified Google email may sign in; their data is private to that email.
-      return Boolean(profile?.email) && profile?.email_verified === true;
+      // Single-user app: only the owner's verified Google account gets in.
+      return isOwnerEmail(profile?.email) && profile?.email_verified === true;
     },
   },
 } satisfies NextAuthConfig;

@@ -3,6 +3,7 @@
 import { infiniteQueryOptions, queryOptions, type QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { apiRequest } from "@/lib/api-client";
+import type { Recurrence } from "@/lib/recurrence";
 
 export interface Task {
   id: string;
@@ -15,6 +16,7 @@ export interface Task {
   hardDeadline: string | null;
   softDeadline: string | null;
   estimatedMinutes: number | null;
+  recurrence: Recurrence | null;
   completedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -34,7 +36,7 @@ export function invalidateTaskLists(client: QueryClient, deletedId?: string) {
 }
 
 interface TaskListResponse { items: Task[]; nextCursor: string | null }
-interface TaskCreateInput { title: string; projectId?: string | null; parentId?: string | null; priority?: Task["priority"]; hardDeadline?: string | null; idempotencyKey?: string }
+export interface TaskCreateInput { title: string; projectId?: string | null; parentId?: string | null; priority?: Task["priority"]; hardDeadline?: string | null; softDeadline?: string | null; estimatedMinutes?: number | null; recurrence?: Recurrence | null; idempotencyKey?: string }
 
 export function taskListOptions(params: Record<string, string | undefined> = {}) {
   const search = new URLSearchParams(Object.entries(params).filter((entry): entry is [string, string] => Boolean(entry[1]))).toString();

@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { apiRequest } from "@/lib/api-client";
 
+const blocksChanged = () => window.dispatchEvent(new Event("daymark:blocks-changed"));
+
 export interface TimeBlock {
   id: string;
   taskId: string | null;
@@ -33,7 +35,7 @@ export function useCreateTimeBlock() {
       method: "POST",
       body: JSON.stringify({ ...input, idempotencyKey: input.idempotencyKey ?? crypto.randomUUID() }),
     }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["time-blocks"] }),
+    onSuccess: () => { blocksChanged(); return client.invalidateQueries({ queryKey: ["time-blocks"] }); },
     onError: (error) => toast.error(error.message),
   });
 }
@@ -60,7 +62,7 @@ export function useDeleteTimeBlock() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => apiRequest<{ deleted: boolean }>(`/api/time-blocks/${id}`, { method: "DELETE" }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["time-blocks"] }),
+    onSuccess: () => { blocksChanged(); return client.invalidateQueries({ queryKey: ["time-blocks"] }); },
     onError: (error) => toast.error(error.message),
   });
 }

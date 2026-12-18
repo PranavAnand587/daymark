@@ -11,7 +11,7 @@ import { useUIStore } from "@/stores/ui-store";
 interface Results {
   tasks: { id: string; title: string }[];
   projects: { id: string; name: string }[];
-  notes: { id: string; title: string }[];
+  notes: { id: string; title: string; taskId: string | null }[];
   tags: { id: string; name: string }[];
 }
 
@@ -58,8 +58,8 @@ export function SearchPalette() {
     close();
     setQuery("");
     if (kind === "task") openTask(id);
-    else if (kind === "project") router.push(`/projects/${id}`);
-    else if (kind === "note") router.push(`/notes?id=${id}`);
+    else if (kind === "project") router.push(`/tasks?projectId=${id}`);
+    else if (kind === "note") openTask(id);
     else if (kind === "tag") router.push(`/tasks?tagId=${id}`);
   }
 
@@ -71,7 +71,7 @@ export function SearchPalette() {
       {!query && recent.data?.items.length ? <Command.Group heading="Recent tasks">{recent.data.items.slice(0, 5).map((task) => <Command.Item key={task.id} value={`${task.title} ${task.id}`} onSelect={() => select(`task:${task.id}`)}><CalendarSearch size={15} />{task.title}</Command.Item>)}</Command.Group> : null}
       {data?.tasks.length ? <Command.Group heading="Tasks">{data.tasks.map((task) => <Command.Item key={task.id} value={`${task.title} ${task.id}`} onSelect={() => select(`task:${task.id}`)}><CalendarSearch size={15} />{task.title}</Command.Item>)}</Command.Group> : null}
       {data?.projects.length ? <Command.Group heading="Projects">{data.projects.map((project) => <Command.Item key={project.id} value={`${project.name} ${project.id}`} onSelect={() => select(`project:${project.id}`)}><Folder size={15} />{project.name}</Command.Item>)}</Command.Group> : null}
-      {data?.notes.length ? <Command.Group heading="Notes">{data.notes.map((note) => <Command.Item key={note.id} value={`${note.title} ${note.id}`} onSelect={() => select(`note:${note.id}`)}><StickyNote size={15} />{note.title}</Command.Item>)}</Command.Group> : null}
+      {data?.notes.length ? <Command.Group heading="Notes">{data.notes.filter((note) => note.taskId).map((note) => <Command.Item key={note.id} value={`${note.title} ${note.id}`} onSelect={() => select(`note:${note.taskId}`)}><StickyNote size={15} />{note.title}</Command.Item>)}</Command.Group> : null}
       {data?.tags.length ? <Command.Group heading="Tags">{data.tags.map((tag) => <Command.Item key={tag.id} value={`${tag.name} ${tag.id}`} onSelect={() => select(`tag:${tag.id}`)}><Hash size={15} />{tag.name}</Command.Item>)}</Command.Group> : null}
     </Command.List>
     <div className="search-footer">↑↓ to navigate <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</div>
