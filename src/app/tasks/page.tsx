@@ -22,7 +22,7 @@ type View = (typeof views)[number][0];
 const deadlineGroups: DeadlineGroup[] = ["Overdue", "Today", "Tomorrow", "This week", "Next week", "Later"];
 const priorityRank = { none: 0, low: 1, medium: 2, high: 3, urgent: 4 };
 const emptyCopy: Record<View, [string, string]> = {
-  all: ["No open tasks.", "Add one above, or press Q anywhere."],
+  all: ["No open tasks.", "Add one above."],
   inbox: ["Inbox is empty.", "Tasks with no project land here."],
   today: ["Nothing due today.", "Overdue and due-today tasks show up here."],
   upcoming: ["Nothing coming up.", "Tasks with a hard or soft deadline show up here."],

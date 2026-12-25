@@ -36,6 +36,13 @@
       "when": 1797588509118,
       "tag": "0004_morning_email",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798204935208,
+      "tag": "0005_today_blocks",
+      "breakpoints": true
     }
   ]
 }

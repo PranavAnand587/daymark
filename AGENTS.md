@@ -1,6 +1,6 @@
 # AGENTS.md — Daymark   (place at repo root)
 
-Daymark is a **single-owner** personal planner: only the Google account in `OWNER_EMAIL` can sign in. It is calendar-first: the calendar is home, with a task panel beside it; one Tasks list covers inbox/today/upcoming; notes live inside tasks. It shows the owner's Google Calendar events read-only. See `docs/SPEC.md` §0 (Revision 2), which overrides older sections.
+Daymark is a **single-owner** personal planner: only the Google account in `OWNER_EMAIL` can sign in. It answers one question, "What do I do right now?": home (`/`) is Today, a short list of blocks with a timer and proof. The week view, calendar, tasks, job applications, LeetCode and parking lot sit behind the menu; notes live inside tasks. It shows the owner's Google Calendar events read-only. See `docs/SPEC.md` §00 (Revision 3) and §0 (Revision 2), which override older sections.
 
 ## Read first, in this order
 1. `docs/SPEC.md` — what to build. Source of truth. Do not re-ask decisions it already makes.
@@ -20,11 +20,13 @@ Daymark is a **single-owner** personal planner: only the Google account in `OWNE
 - Secrets never reach the browser. Only `NEXT_PUBLIC_*` vars are client-visible, and there should be almost none.
 - Google refresh tokens are stored **encrypted** (AES-256-GCM, key from `TOKEN_ENCRYPTION_KEY`). Never log tokens.
 - All timestamps stored UTC (`timestamptz`); deadlines stored as `date`. Display in the timezone from settings (default `Asia/Kolkata`).
+- Today, blocks, the week view, the parking lot and LeetCode redos use the day from `dayOf()` in `src/lib/blocks.ts`: always Asia/Kolkata, changing at 04:00. The calendar and tasks keep midnight in the settings timezone.
+- Migrations only add. Back up the database first; local and production share one.
 - Validate every request body/query with Zod. Return JSON errors as `{ error: string, details?: unknown }` with correct status codes.
 - Never silently cascade destructive actions: confirm dialogs must state counts (subtasks, time blocks).
 - No mock data in the app. A dev-only `db:seed` script is allowed.
 - No placeholder buttons or dead links. If a control isn't implemented, don't render it.
-- **Out of scope for V1** (do not build, do not stub): Android widget, AI features, reminders/push notifications, task dependencies, attachments, writing events to Google Calendar, two-way Google sync, offline capture queue, gamification, charts/analytics. (Recurring tasks and the opt-in morning email are in scope since Revision 2.)
+- **Out of scope for V1** (do not build, do not stub): Android widget, AI features, reminders/push notifications, task dependencies, attachments, writing events to Google Calendar, two-way Google sync, offline capture queue, gamification, charts/analytics. (Recurring tasks and the opt-in morning email are in scope since Revision 2; the in-app timer alert since Revision 3. Web push is still out.)
 - Do not claim anything works unless you ran it. Do not fabricate test results. If something needs credentials you don't have, implement it fully, then say exactly what remains to verify.
 
 ## Conventions

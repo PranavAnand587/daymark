@@ -72,4 +72,12 @@ Rules: work top to bottom. Tick `[x]` only after the item's check actually ran. 
 - [x] Verified: typecheck, lint, 46 tests, build; browser run on a production build with throwaway rows (35/35 checks).
 - [ ] Needs manual check: real email delivery (needs `RESEND_API_KEY`), Vercel Cron firing, Google sign-in refusing a non-owner account.
 
+## Revision 3: Today first (SPEC §00)
+- [x] Backed up every table, then migration 0005 (adds tables and columns only).
+- [x] Today, blocks, weekly template, days off, timer, proof, offline view.
+- [x] Bad day with undo, parking lot, week view with Markdown copy.
+- [x] Job applications, LeetCode redo.
+- [x] Verified: typecheck, lint, 73 tests (`src/db/today.test.ts` runs the real migrations in an in-memory Postgres), build, and browser runs on a production build at 375 px and 1280 px with throwaway rows.
+- [ ] Needs manual check: a full day on the owner's real phone, and the timer notification on Android and iPhone.
+
 ## Deferred (do not start): write events to Google · two-way Google sync · offline capture queue · reminders · dependencies · Android widget

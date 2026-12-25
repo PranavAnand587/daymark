@@ -29,7 +29,8 @@ export async function GET(request: Request) {
   if (owner.response) return owner.response;
   try {
     const query = listQuery(new URL(request.url).searchParams);
-    const conditions = [eq(tasks.ownerEmail, owner.email)];
+    // Parked items only show up in Sunday's parking-lot review.
+    const conditions = [eq(tasks.ownerEmail, owner.email), isNull(tasks.parkedAt)];
     if (query.view === "inbox") conditions.push(and(eq(tasks.status, "inbox"), sql`${tasks.parentId} is null`)!);
     if (query.projectId) conditions.push(eq(tasks.projectId, query.projectId));
     if (query.status) conditions.push(eq(tasks.status, query.status));

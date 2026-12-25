@@ -57,7 +57,7 @@ async function send(email: string) {
     ];
     // Soft deadlines only matter on the day; a hard one tomorrow still makes the list.
     const relevant = dueTasks.filter((task) => (task.hardDeadline && task.hardDeadline <= tomorrow) || (task.softDeadline && task.softDeadline <= today));
-    const digest = buildDigest({ today, timezone: prefs.timezone, timeFormat: prefs.timeFormat, tasks: relevant, schedule, appUrl: `${siteUrl}/calendar` });
+    const digest = buildDigest({ today, timezone: prefs.timezone, timeFormat: prefs.timeFormat, tasks: relevant, schedule, appUrl: `${siteUrl}/` });
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },

@@ -12,7 +12,7 @@ function errorMessage(code: string) {
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const session = await auth();
-  if (isOwnerEmail(session?.user?.email)) redirect("/calendar");
+  if (isOwnerEmail(session?.user?.email)) redirect("/");
   const { error } = await searchParams;
   // A leftover session from another account counts as a refused sign-in.
   const message = error ? errorMessage(error) : session ? errorMessage("AccessDenied") : null;

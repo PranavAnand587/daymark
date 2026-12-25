@@ -1,4 +1,4 @@
-const CACHE_VERSION = "daymark-v1";
+const CACHE_VERSION = "daymark-v2";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const OFFLINE_URL = "/offline";
 const STATIC_URLS = [
@@ -22,7 +22,16 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
 
   if (url.pathname.startsWith("/api/") || request.mode === "navigate") {
-    if (request.mode === "navigate") {
+    if (request.mode === "navigate" && url.pathname === "/") {
+      // Today opens without a network. The page itself holds no data; the blocks come from this device's own copy.
+      event.respondWith(fetch(request).then((response) => {
+        if (response.ok && !response.redirected) {
+          const copy = response.clone();
+          event.waitUntil(caches.open(STATIC_CACHE).then((cache) => cache.put("/", copy)));
+        }
+        return response;
+      }).catch(async () => (await caches.match("/")) || (await caches.match(OFFLINE_URL)) || Response.error()));
+    } else if (request.mode === "navigate") {
       event.respondWith(fetch(request).catch(async () => (await caches.match(OFFLINE_URL)) || new Response("You're offline. Reconnect to see your tasks.", { status: 503, headers: { "content-type": "text/plain; charset=utf-8" } })));
     }
     return;
@@ -37,4 +46,9 @@ self.addEventListener("fetch", (event) => {
       return response;
     }));
   }
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(self.clients.matchAll({ type: "window" }).then((windows) => windows[0] ? windows[0].focus() : self.clients.openWindow("/")));
 });

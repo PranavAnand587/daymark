@@ -1,5 +1,20 @@
 # SPEC.md — Daymark V1   (place at docs/SPEC.md)
 
+## 00. Revision 3: Today first (overrides everything below where they disagree)
+- **Home is Today** (`/`, PWA `start_url`, sign-in redirect). At most four blocks in order, the current one large with Start; the rest small. Above them, one line of hard deadlines due within 3 days (overdue ones are left to Tasks). No counts, badges or lists.
+- **Blocks** (`day_blocks`) are separate from calendar `time_blocks`. Types: learning, leetcode, jobs, paid_work, project, other, plus an optional label ("Stage work", "Maths"). Statuses: planned, running, done, skipped; a paused block is `planned` with banked seconds. Next actions carry over per type and label (`next_actions`). Editing today never changes the template.
+- **Weekly template:** `settings.week_template` (null = default in `src/lib/blocks.ts`), edited in Settings. The `days` primary key makes creating a day twice impossible. "Day off" covers a range and never counts against a week.
+- **The day** is Asia/Kolkata and changes at 04:00 (`dayOf()`), whatever the calendar timezone is.
+- **Timer:** server timestamps; one running block, enforced by a partial unique index. Alerts once at the planned time while the app is open, and keeps counting. After 4 hours, finishing asks for the real time. A block left running past 04:00 must be closed first.
+- **Proof** is required for done (database check too). Skipping is always allowed, with an optional reason.
+- **Bad day:** the open blocks become skipped ("bad day") and two short ones appear (LeetCode 30, jobs 15). Undo works the same day; work already started is kept in place of the original.
+- **Parking lot:** Q and + save one line to `tasks.parked_at` and close. Parked rows stay out of every task list, search and email. The list opens on Sunday: delete, keep, make a task. Smart capture stays on Calendar and Tasks.
+- **Jobs** (`job_applications`): plain list by status. Finishing a jobs block offers to add one. `applied` for 7 days with no next action shows in the week view.
+- **LeetCode** (`leetcode_attempts`, one row per attempt): not solved alone returns after 3 days, then 10 days after each failed redo; solved alone stops it.
+- **Week** (`/week`): minutes per type this week and the one before, days, proof, totals, "What got in the way?" (`week_reviews`), copy as Markdown. Blocks set aside by a bad day or day off aren't counted; days never opened aren't either.
+- **Offline:** Today opens read-only from the last copy saved on the device.
+- **Shortcuts added:** `D` Today, `W` Week.
+
 ## 0. Revision 2 (overrides the sections below where they disagree)
 - **One owner.** Only `OWNER_EMAIL` can sign in (`signIn` callback, middleware, `requireOwner()`). No landing page: `/` redirects to `/calendar`; `/login` is a single sign-in panel.
 - **Calendar is home** (`/calendar`, PWA `start_url`). Week view on desktop, Day on phones. Right-hand task panel (phone: drawer) with a smart capture field and three filters: *To plan* (open tasks with no upcoming planned block, inbox included), *Due soon* (deadline within 7 days), *Overdue*; plus search and a project select. Each row: checkbox, title, deadline, estimate, and "Find me a slot" (books the next free gap 09:00–21:00 around Daymark blocks and Google events, with Undo). Rows drag onto the calendar.

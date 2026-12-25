@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { apiRequest } from "@/lib/api-client";
+import type { WeekTemplate } from "@/lib/blocks";
 import { applyTheme, currentTheme } from "@/lib/theme";
 
 export interface Settings {
@@ -15,6 +16,7 @@ export interface Settings {
   selectedCalendarIds: string[];
   sidebarCollapsed: boolean;
   morningEmail: boolean;
+  weekTemplate: WeekTemplate | null;
 }
 
 export function useSettings() {

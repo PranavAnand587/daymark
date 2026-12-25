@@ -5,6 +5,7 @@ import {
   doublePrecision,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   primaryKey,
@@ -16,6 +17,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { applicationStatuses, blockStatuses, blockTypes, type WeekTemplate } from "../lib/blocks";
 
 const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
@@ -30,6 +32,9 @@ export const googleConnectionStatusEnum = pgEnum("google_connection_status", ["c
 export const calendarViewEnum = pgEnum("calendar_view", ["day", "week", "month", "list"]);
 export const themeEnum = pgEnum("theme", ["system", "light", "dark"]);
 export const timeFormatEnum = pgEnum("time_format", ["12h", "24h"]);
+export const blockTypeEnum = pgEnum("block_type", blockTypes);
+export const blockStatusEnum = pgEnum("block_status", blockStatuses);
+export const applicationStatusEnum = pgEnum("application_status", applicationStatuses);
 
 export const projects = pgTable("projects", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -60,6 +65,10 @@ export const tasks = pgTable("tasks", {
   recurrence: text("recurrence"),
   completedAt: timestamp("completed_at", { withTimezone: true, mode: "date" }),
   sortOrder: doublePrecision("sort_order").notNull().default(0),
+  /** Set while the item sits in the parking lot: hidden from every task list until Sunday's review. */
+  parkedAt: timestamp("parked_at", { withTimezone: true, mode: "date" }),
+  /** The Sunday this parked item was last kept, so it isn't asked about twice on the same day. */
+  parkedKeptOn: date("parked_kept_on", { mode: "string" }),
   idempotencyKey: uuid("idempotency_key").unique(),
   ...timestamps,
 }, (table) => [
@@ -127,6 +136,8 @@ export const settings = pgTable("settings", {
   sidebarCollapsed: boolean("sidebar_collapsed").notNull().default(false),
   /** Send the morning summary email (needs RESEND_API_KEY on the server). */
   morningEmail: boolean("morning_email").notNull().default(false),
+  /** Null means the built-in template in src/lib/blocks.ts. */
+  weekTemplate: jsonb("week_template").$type<WeekTemplate>(),
   ...timestamps,
 });
 
@@ -139,3 +150,93 @@ export const googleConnection = pgTable("google_connection", {
   lastEventFetchAt: timestamp("last_event_fetch_at", { withTimezone: true, mode: "date" }),
   ...timestamps,
 });
+
+/** One row per day that has been opened. Its primary key is what makes creating a day twice impossible. */
+export const days = pgTable("days", {
+  ownerEmail: text("owner_email").notNull(),
+  date: date("date", { mode: "string" }).notNull(),
+  dayOff: boolean("day_off").notNull().default(false),
+  badDay: boolean("bad_day").notNull().default(false),
+  ...timestamps,
+}, (table) => [primaryKey({ columns: [table.ownerEmail, table.date] })]);
+
+/** One attempt at a problem. redo_on is set only on the attempt that still has to come back. */
+export const leetcodeAttempts = pgTable("leetcode_attempts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ownerEmail: text("owner_email").notNull(),
+  problem: text("problem").notNull(),
+  link: text("link"),
+  pattern: text("pattern"),
+  solvedAlone: boolean("solved_alone").notNull(),
+  date: date("date", { mode: "string" }).notNull(),
+  redoOn: date("redo_on", { mode: "string" }),
+  idempotencyKey: uuid("idempotency_key").unique(),
+  ...timestamps,
+}, (table) => [index("leetcode_attempts_owner_date_idx").on(table.ownerEmail, table.date)]);
+
+/** A planned chunk of a day. Calendar events live in time_blocks; these have an order and a timer, not a start time. */
+export const dayBlocks = pgTable("day_blocks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ownerEmail: text("owner_email").notNull(),
+  date: date("date", { mode: "string" }).notNull(),
+  sortOrder: integer("sort_order").notNull(),
+  type: blockTypeEnum("type").notNull(),
+  label: text("label").notNull().default(""),
+  plannedMinutes: integer("planned_minutes").notNull(),
+  nextAction: text("next_action").notNull().default(""),
+  taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+  redoId: uuid("redo_id").references(() => leetcodeAttempts.id, { onDelete: "set null" }),
+  /** A paused block is "planned" with accumulated time. */
+  status: blockStatusEnum("status").notNull().default("planned"),
+  startedAt: timestamp("started_at", { withTimezone: true, mode: "date" }),
+  finishedAt: timestamp("finished_at", { withTimezone: true, mode: "date" }),
+  runningSince: timestamp("running_since", { withTimezone: true, mode: "date" }),
+  accumulatedSeconds: integer("accumulated_seconds").notNull().default(0),
+  actualMinutes: integer("actual_minutes"),
+  notifiedAt: timestamp("notified_at", { withTimezone: true, mode: "date" }),
+  proof: text("proof"),
+  skipReason: text("skip_reason"),
+  /** One of the two short blocks a bad day adds. */
+  badDay: boolean("bad_day").notNull().default(false),
+  idempotencyKey: uuid("idempotency_key").unique(),
+  ...timestamps,
+}, (table) => [
+  check("day_blocks_planned_minutes", sql`${table.plannedMinutes} between 1 and 720`),
+  check("day_blocks_done_has_proof", sql`${table.status} <> 'done' or length(trim(coalesce(${table.proof}, ''))) > 0`),
+  check("day_blocks_running_since", sql`(${table.status} = 'running') = (${table.runningSince} is not null)`),
+  uniqueIndex("day_blocks_one_running").on(table.ownerEmail).where(sql`${table.status} = 'running'`),
+  index("day_blocks_owner_date_idx").on(table.ownerEmail, table.date),
+]);
+
+/** What to do next time a block of this type (and label) appears. */
+export const nextActions = pgTable("next_actions", {
+  ownerEmail: text("owner_email").notNull(),
+  type: blockTypeEnum("type").notNull(),
+  label: text("label").notNull().default(""),
+  text: text("text").notNull(),
+  ...timestamps,
+}, (table) => [primaryKey({ columns: [table.ownerEmail, table.type, table.label] })]);
+
+export const weekReviews = pgTable("week_reviews", {
+  ownerEmail: text("owner_email").notNull(),
+  /** Monday of the week. */
+  weekStart: date("week_start", { mode: "string" }).notNull(),
+  gotInTheWay: text("got_in_the_way").notNull().default(""),
+  ...timestamps,
+}, (table) => [primaryKey({ columns: [table.ownerEmail, table.weekStart] })]);
+
+export const jobApplications = pgTable("job_applications", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ownerEmail: text("owner_email").notNull(),
+  company: text("company").notNull(),
+  role: text("role").notNull().default(""),
+  link: text("link"),
+  status: applicationStatusEnum("status").notNull().default("to_apply"),
+  appliedDate: date("applied_date", { mode: "string" }),
+  nextAction: text("next_action").notNull().default(""),
+  nextActionDate: date("next_action_date", { mode: "string" }),
+  contact: text("contact").notNull().default(""),
+  notes: text("notes").notNull().default(""),
+  idempotencyKey: uuid("idempotency_key").unique(),
+  ...timestamps,
+}, (table) => [index("job_applications_owner_idx").on(table.ownerEmail)]);
